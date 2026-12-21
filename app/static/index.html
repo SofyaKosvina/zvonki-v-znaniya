@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Звонки в знания</title>
+<link rel="icon" type="image/png" href="/static/logo-zvonki.png">
+<style>
+  @font-face{font-family:'Unbounded';src:url('/static/fonts/Unbounded-cyrillic.woff2') format('woff2');font-weight:200 900;font-style:normal;font-display:swap;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+  @font-face{font-family:'Unbounded';src:url('/static/fonts/Unbounded-latin.woff2') format('woff2');font-weight:200 900;font-style:normal;font-display:swap}
+  :root{--bg:#f4f5f8;--card:#fff;--text:#1c1e26;--muted:#6b7080;--line:#e6e8ee;--accent:#4f46e5;--accent2:#4338ca;--green:#16a34a;--green-bg:#ecfdf3;--amber:#b45309;--amber-bg:#fff7e6;--red:#dc2626;--red-bg:#fef2f2;--pv-w:min(1000px,58vw)}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',Arial,sans-serif;line-height:1.45;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{flex:0 0 auto;background:#fff;border-bottom:1px solid var(--line);position:relative}
+  .topbar-in{max-width:880px;margin:0 auto;padding:8px 24px;display:flex;align-items:center;justify-content:center;gap:16px}
+  .brand{display:flex;align-items:center;gap:12px;font-family:'Unbounded','Segoe UI',Arial,sans-serif;font-weight:600;font-size:21px;line-height:1.15;letter-spacing:-.01em;color:#171a24}
+  .logo{height:52px;display:flex;align-items:center;flex:0 0 auto}
+  .logo img{height:52px;width:auto;display:block}
+  .wrap{flex:1 1 auto;min-height:0;max-width:880px;margin:0 auto;padding:14px 24px 16px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#d3d6e3 transparent}
+  .wrap::-webkit-scrollbar{width:8px}
+  .wrap::-webkit-scrollbar-thumb{background:#d3d6e3;border-radius:4px}
+  h1{font-size:24px;line-height:1.25;margin:0 0 4px}
+  .lead{font-size:14.5px;color:#3d4152;margin:0 0 12px;max-width:760px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 22px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,24,40,.04)}
+  .drop{border:2px dashed #c9cdd9;border-radius:14px;padding:18px;text-align:center;background:#fafbfe;transition:.15s;cursor:pointer}
+  .drop:hover,.drop.over{border-color:var(--accent);background:#f5f5ff}
+  .drop .ico{font-size:24px;line-height:1}
+  .drop .t{font-size:15px;font-weight:600;margin-top:4px}
+  .drop .h{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .files{margin-top:10px;display:none;flex-direction:column;gap:4px;max-height:212px;overflow-y:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:#cfd3e1 transparent}
+  .files.show{display:flex}
+  .files::-webkit-scrollbar{width:6px}
+  .files::-webkit-scrollbar-thumb{background:#cfd3e1;border-radius:3px}
+  .file{display:flex;align-items:center;gap:10px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;flex:0 0 auto;background:#fff}
+  .file .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file .size{color:var(--muted);font-size:13px;white-space:nowrap}
+  .file .x{border:0;background:none;color:var(--muted);font-size:17px;cursor:pointer;padding:0 5px;border-radius:6px}
+  .file .x:hover{background:var(--red-bg);color:var(--red)}
+  .actions{margin-top:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .btn{font:inherit;font-size:14.5px;font-weight:600;border:0;border-radius:10px;padding:9px 20px;cursor:pointer;transition:.15s}
+  .btn-primary{background:var(--accent);color:#fff}
+  .btn-primary:hover{background:var(--accent2)}
+  .btn-primary:disabled{background:#c7c8d6;cursor:default}
+  .hidden{display:none!important}
+  .upload-error{margin-top:10px;background:var(--red-bg);border-radius:10px;padding:10px 14px;font-size:13.5px;color:#7f1d1d}
+  /* progress */
+  .progress-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;gap:12px}
+  .progress-head .st{font-size:16px;font-weight:600}
+  .progress-head .pct{font-size:28px;font-weight:700;color:var(--accent);white-space:nowrap}
+  .bar{height:12px;border-radius:8px;background:#e9eaf2;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .6s linear}
+  .progress-foot{margin-top:10px;font-size:13px;color:var(--muted)}
+  .anim{display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 0 4px}
+  .anim svg{width:66px;height:66px;overflow:visible}
+  .anim .circ{fill:none;stroke:#16a34a;stroke-width:4;stroke-linecap:round;stroke-dasharray:170;stroke-dashoffset:170;animation:drawCirc .6s ease forwards}
+  .anim .tick{fill:none;stroke:#16a34a;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:44;stroke-dashoffset:44;animation:drawTick .4s .55s ease forwards}
+  @keyframes drawCirc{to{stroke-dashoffset:0}}
+  @keyframes drawTick{to{stroke-dashoffset:0}}
+  .anim .t{font-size:17px;font-weight:700;margin-top:10px;animation:fadeUp .4s .8s both}
+  .anim .s{font-size:13px;color:var(--muted);margin-top:4px;animation:fadeUp .4s 1s both}
+  .anim .dots::after{display:inline-block;width:1.2em;text-align:left;content:'';animation:dots 1.2s steps(4,end) infinite}
+  @keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}100%{content:'...'}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  /* result */
+  .res-head{display:flex;align-items:center;gap:12px}
+  .badge{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;flex:0 0 auto}
+  .badge.g{background:var(--green-bg);color:var(--green)}
+  .badge.r{background:var(--red-bg);color:var(--red)}
+  .res-title{font-size:18px;font-weight:700}
+  .res-desc{font-size:14px;color:var(--muted)}
+  .result-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+  .warn-box{margin-top:12px;background:var(--amber-bg);border-radius:10px;padding:10px 14px;font-size:14px;color:#78350f}
+  .files-label{font-size:13px;color:var(--muted);margin:18px 0 8px}
+  .file-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fb{display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fafbfe;color:var(--text);cursor:pointer;transition:.12s}
+  .fb:hover{border-color:var(--accent);color:var(--accent)}
+  .fb.active{border-color:var(--accent);background:#eef2ff;color:var(--accent2)}
+  .fb .arr{margin-left:auto;color:var(--muted);font-weight:400}
+  .foot{margin-top:6px;font-size:11.5px;color:var(--muted);text-align:center}
+  .gets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .get{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:#fafbfe;font-size:12.3px;color:#3d4152;line-height:1.35}
+  .get b{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--text);margin-bottom:2px}
+  .gets-title{font-size:15px;font-weight:700}
+  #cardGets{padding:14px 22px}
+  @media (max-width:760px){ .gets{grid-template-columns:1fr} }
+  /* right-side preview panel: split view */
+  .drawer{position:fixed;top:0;right:0;height:100vh;width:var(--pv-w);background:#fff;border-left:1px solid var(--line);box-shadow:-10px 0 30px rgba(15,23,42,.10);z-index:50;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .25s ease, width .25s ease;visibility:hidden}
+  .drawer.open{transform:none;visibility:visible}
+  .drawer.full{width:100vw;border-left:0}
+  body.preview-open .wrap{margin-left:0;margin-right:var(--pv-w);max-width:none;transition:margin-right .25s ease}
+  body.preview-open .topbar{margin-right:var(--pv-w);transition:margin-right .25s ease}
+  body.preview-open .topbar-in{max-width:880px}
+  body.preview-full .topbar, body.preview-full .wrap{visibility:hidden}
+  .pv-head{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);flex:0 0 auto;background:#fff}
+  .pv-title{font-size:15px;font-weight:700;white-space:nowrap}
+  .pv-meta{font-size:12px;color:var(--muted);white-space:nowrap;margin-left:2px}
+  .pv-actions{margin-left:auto;display:flex;gap:6px}
+  .pv-btn{font:inherit;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--text);border-radius:8px;padding:6px 10px;cursor:pointer}
+  .pv-btn:hover{border-color:#c9cdd9;background:#f7f8fb}
+  .pv-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 18px;background:#fbfcfe}
+  .pv-body table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px;line-height:1.4;background:#fff;border:1px solid #e2e6ef;border-radius:10px;overflow:hidden}
+  .pv-body th{background:#f0f2f8;text-align:left;padding:8px 10px;border-bottom:1px solid #dfe3ee;border-right:1px solid #e6e9f0;font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:1}
+  .pv-body td{padding:8px 10px;border-bottom:1px solid #edf0f6;border-right:1px solid #edf0f6;vertical-align:top;min-width:130px;max-width:340px}
+  .pv-body tr:last-child td{border-bottom:0}
+  .pv-body th:last-child,.pv-body td:last-child{border-right:0}
+  .pv-body .pv-empty{padding:24px;color:var(--muted);font-size:14px}
+  .pv-foot{font-size:12px;color:var(--muted);padding:9px 20px;border-top:1px solid var(--line);background:#fff;flex:0 0 auto;display:flex;justify-content:space-between;gap:10px}
+  @media (max-width:1000px){
+    .file-btns{grid-template-columns:1fr}
+    .drawer{width:100vw}
+    body.preview-open .wrap{margin-right:0}
+    body.preview-open .topbar{margin-right:0}
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><img src="/static/logo-zvonki.png" alt=""></div>
+      Звонки в знания
+    </div>
+  </div>
+</div>
+
+<div class="wrap" id="wrap">
+  <!-- START -->
+  <div id="viewStart">
+    <div id="heroBlock">
+      <h1>Загрузите расшифровки звонков</h1>
+      <p class="lead">Модель сама проанализирует разговоры, выделит темы, найдёт противоречия и сформирует основу для вашей RAG-базы знаний. После обработки вы получите архив из 4 CSV-файлов.</p>
+    </div>
+
+    <div class="card" id="cardUpload">
+      <div class="drop" id="dropZone">
+        <div class="ico">⇪</div>
+        <div class="t">Перетащите файлы сюда или нажмите, чтобы выбрать</div>
+        <div class="h">TXT, JSON или ZIP · до 100 файлов · до 5 МБ на файл, всего до 50 МБ</div>
+      </div>
+      <input type="file" id="fileInput" multiple accept=".txt,.json,.zip" class="hidden">
+      <div class="files" id="fileList"></div>
+      <div class="upload-error hidden" id="uploadError"></div>
+      <div class="actions">
+        <button class="btn btn-primary" id="runBtn" disabled>Обработать</button>
+      </div>
+    </div>
+
+    <div class="card" id="cardGets">
+      <div class="gets-title">Что вы получите</div>
+      <div class="gets">
+        <div class="get"><b>📄 вопрос-ответ.csv</b>Основа для вашей RAG-базы знаний: семантически объединённые пары «вопрос — ответ».</div>
+        <div class="get"><b>📄 резюме.csv</b>Служебный файл: из чего составлена база знаний и как прошла обработка диалогов.</div>
+        <div class="get"><b>📄 рекомендации.csv</b>Советы, каких данных не хватает в диалогах для хорошей работы ИИ-сервисов.</div>
+        <div class="get"><b>📄 противоречия.csv</b>Случаи, когда на один и тот же вопрос операторы отвечали по-разному.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROGRESS -->
+  <div id="viewProgress" class="hidden">
+    <div class="card" id="cardProgress">
+      <div class="progress-head">
+        <div class="st" id="progStatus">Обработка…</div>
+        <div class="pct" id="progPct">0%</div>
+      </div>
+      <div class="bar" id="progBarBox"><i id="progBar"></i></div>
+      <div class="progress-foot" id="progFoot">Обычно занимает несколько минут. Страницу можно свернуть — обработка продолжится.</div>
+      <div class="anim hidden" id="progAnim">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="circ" cx="32" cy="32" r="27"></circle>
+          <path class="tick" d="M19 33 l9 9 l17 -19"></path>
+        </svg>
+        <div class="t">Обработка завершена</div>
+        <div class="s">Загрузка начнётся автоматически<span class="dots"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DONE -->
+  <div id="viewDone" class="hidden">
+    <div class="card" id="cardDone">
+      <div class="res-head">
+        <div class="badge g">✓</div>
+        <div><div class="res-title">Готово</div></div>
+      </div>
+      <div id="doneWarn" class="warn-box hidden"></div>
+      <div class="result-actions">
+        <button class="btn btn-primary" id="dlAgainBtn">⬇ Скачать ещё раз</button>
+      </div>
+      <div class="files-label">Файлы в архиве — нажмите, чтобы открыть предпросмотр:</div>
+      <div class="file-btns" id="fileBtns">
+        <button class="fb" data-key="summary">📄 резюме.csv <span class="arr">›</span></button>
+        <button class="fb" data-key="qa">📄 вопрос-ответ.csv <span class="arr">›</span></button>
+        <button class="fb" data-key="contradictions">📄 противоречия.csv <span class="arr">›</span></button>
+        <button class="fb" data-key="recommendations">📄 рекомендации.csv <span class="arr">›</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ERROR -->
+  <div id="viewError" class="hidden">
+    <div class="card" id="cardError">
+      <div class="res-head">
+        <div class="badge r">!</div>
+        <div>
+          <div class="res-title">Сервис временно недоступен</div>
+          <div class="res-desc">Попробуйте повторить позже.</div>
+        </div>
+      </div>
+      <div class="result-actions">
+        <button class="btn btn-primary" id="retryBtn">↻ Повторить</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">Звонки в знания · обработка расшифровок звонков</div>
+</div>
+
+<!-- RIGHT-SIDE PREVIEW PANEL -->
+<aside class="drawer" id="pvDrawer" aria-hidden="true">
+  <div class="pv-head">
+    <span class="pv-title" id="pvName">файл</span>
+    <span class="pv-meta" id="pvMeta"></span>
+    <div class="pv-actions">
+      <button class="pv-btn" id="pvExpand" title="Развернуть на весь экран">⤢ Развернуть</button>
+      <button class="pv-btn" id="pvClose" title="Закрыть">✕</button>
+    </div>
+  </div>
+  <div class="pv-body" id="pvBody"></div>
+  <div class="pv-foot"><span id="pvFootMeta"></span><span>Прокрутка по вертикали и горизонтали</span></div>
+</aside>
+
+<script>
+(function(){
+  const $ = function(id){ return document.getElementById(id); };
+  const views = { start: $('viewStart'), progress: $('viewProgress'), done: $('viewDone'), error: $('viewError') };
+  const drawer = $('pvDrawer');
+  const expandBtn = $('pvExpand');
+  const dropZone = $('dropZone'), fileInput = $('fileInput'), fileList = $('fileList'), runBtn = $('runBtn'), uploadError = $('uploadError');
+
+  let selectedFiles = [];
+  let currentJobId = null;
+  let pollTimer = null;
+  let pollErrors = 0;
+  let finishing = false;
+  let lastPct = 0;
+  let previewSeq = 0;
+
+  const STATUSES = [
+    [0,  'Внимательно читаем все расшифровки…'],
+    [10, 'Разбираемся, кто клиент, а кто оператор…'],
+    [22, 'Убираем дубли и повторы…'],
+    [36, 'Выделяем темы разговоров…'],
+    [50, 'Собираем пары «вопрос — ответ»…'],
+    [64, 'Ищем противоречия в ответах…'],
+    [78, 'Сверяем цитаты с расшифровками…'],
+    [90, 'Готовим рекомендации и собираем CSV…']
+  ];
+
+  function show(view){
+    Object.keys(views).forEach(function(k){ views[k].classList.toggle('hidden', k !== view); });
+    if(view !== 'done'){ closePreview(); }
+    if(view === 'start'){ closePreview(); }
+  }
+
+  // ---------- загрузка файлов ----------
+  function humanSize(b){
+    if(b < 1024) return b + ' Б';
+    if(b < 1024*1024) return (b/1024).toFixed(1).replace('.', ',') + ' КБ';
+    return (b/1024/1024).toFixed(1).replace('.', ',') + ' МБ';
+  }
+  function renderFiles(){
+    fileList.innerHTML = '';
+    selectedFiles.forEach(function(f, idx){
+      const row = document.createElement('div');
+      row.className = 'file';
+      const icon = document.createElement('span'); icon.textContent = '📄';
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = f.name;
+      const size = document.createElement('span'); size.className = 'size'; size.textContent = humanSize(f.size);
+      const x = document.createElement('button'); x.className = 'x'; x.title = 'Убрать'; x.textContent = '×';
+      x.addEventListener('click', function(){ selectedFiles.splice(idx, 1); renderFiles(); });
+      row.appendChild(icon); row.appendChild(name); row.appendChild(size); row.appendChild(x);
+      fileList.appendChild(row);
+    });
+    fileList.classList.toggle('show', selectedFiles.length > 0);
+    runBtn.disabled = selectedFiles.length === 0;
+  }
+  function addFiles(list){
+    uploadError.classList.add('hidden');
+    let skipped = 0;
+    for(let i = 0; i < list.length; i++){
+      const f = list[i];
+      if(selectedFiles.length >= 100){ skipped++; continue; }
+      selectedFiles.push(f);
+    }
+    renderFiles();
+    if(skipped){ uploadError.textContent = 'Можно выбрать не более 100 файлов — лишние не добавлены.'; uploadError.classList.remove('hidden'); }
+  }
+  dropZone.addEventListener('click', function(){ fileInput.click(); });
+  fileInput.addEventListener('change', function(){ addFiles(fileInput.files); fileInput.value = ''; });
+  ['dragenter','dragover'].forEach(function(ev){ dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.add('over'); }); });
+  ['dragleave','drop'].forEach(function(ev){ dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.remove('over'); }); });
+  dropZone.addEventListener('drop', function(e){ if(e.dataTransfer && e.dataTransfer.files){ addFiles(e.dataTransfer.files); } });
+
+  // ---------- прогресс ----------
+  function updateStatus(p){
+    let text = STATUSES[0][1];
+    for(let i = 0; i < STATUSES.length; i++){ if(p >= STATUSES[i][0]) text = STATUSES[i][1]; }
+    $('progStatus').textContent = text;
+  }
+  function resetProgressUI(){
+    finishing = false; lastPct = 0;
+    $('progStatus').classList.remove('hidden'); $('progPct').classList.remove('hidden');
+    $('progBarBox').classList.remove('hidden'); $('progFoot').classList.remove('hidden');
+    $('progAnim').classList.add('hidden');
+    $('progPct').textContent = '0%'; $('progBar').style.width = '0%';
+    updateStatus(0);
+  }
+  function setProgress(p){
+    p = Math.max(lastPct, Math.min(100, Math.round(p)));
+    lastPct = p;
+    $('progBar').style.width = p + '%';
+    $('progPct').textContent = p + '%';
+    updateStatus(p);
+  }
+  function showCompletionAnimation(){
+    if(finishing) return;
+    finishing = true;
+    setProgress(100);
+    $('progStatus').classList.add('hidden'); $('progPct').classList.add('hidden');
+    $('progBarBox').classList.add('hidden'); $('progFoot').classList.add('hidden');
+    $('progAnim').classList.remove('hidden');
+    setProgress(100);
+  }
+
+  // ---------- polling ----------
+  function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
+  function startPolling(){
+    stopPolling(); pollErrors = 0;
+    pollTimer = setInterval(pollJob, 1500);
+    pollJob();
+  }
+  function formatCoverage(c){
+    const v = Math.round(Number(c) * 10) / 10;
+    return String(v).replace('.', ',');
+  }
+  async function pollJob(){
+    if(!currentJobId || finishing) return;
+    try {
+      const resp = await fetch('/api/jobs/' + currentJobId, { cache: 'no-store' });
+      if(!resp.ok){ throw new Error('bad status ' + resp.status); }
+      const job = await resp.json();
+      pollErrors = 0;
+      if(job.status === 'failed'){ stopPolling(); show('error'); return; }
+      if(job.status === 'done'){
+        stopPolling();
+        showCompletionAnimation();
+        setTimeout(function(){ if(currentJobId === job.id){ showDone(job); } }, 2600);
+        return;
+      }
+      setProgress(job.progress || 0);
+    } catch(err){
+      pollErrors++;
+      if(pollErrors >= 4){ stopPolling(); show('error'); }
+    }
+  }
+
+  // ---------- запуск / повтор ----------
+  async function startJob(){
+    if(selectedFiles.length === 0) return;
+    uploadError.classList.add('hidden');
+    runBtn.disabled = true;
+    const fd = new FormData();
+    selectedFiles.forEach(function(f){ fd.append('files', f, f.name); });
+    let resp;
+    try {
+      resp = await fetch('/api/jobs', { method: 'POST', body: fd });
+    } catch(err){
+      runBtn.disabled = false;
+      currentJobId = null;
+      show('error');
+      return;
+    }
+    if(resp.status === 422){
+      let msg = 'Файлы не приняты.';
+      try { const d = await resp.json(); if(typeof d.detail === 'string') msg = d.detail; } catch(e){}
+      uploadError.textContent = msg; uploadError.classList.remove('hidden');
+      runBtn.disabled = false;
+      return;
+    }
+    if(!resp.ok){
+      runBtn.disabled = false;
+      currentJobId = null;
+      show('error');
+      return;
+    }
+    const data = await resp.json();
+    currentJobId = data.id;
+    runBtn.disabled = false;
+    resetProgressUI();
+    show('progress');
+    startPolling();
+  }
+  runBtn.addEventListener('click', startJob);
+
+  $('retryBtn').addEventListener('click', async function(){
+    if(!currentJobId){ show('start'); return; }
+    try {
+      const resp = await fetch('/api/jobs/' + currentJobId, { cache: 'no-store' });
+      if(resp.status === 404){ currentJobId = null; show('start'); return; }
+      if(resp.ok){
+        const job = await resp.json();
+        if(job.status === 'done'){ showDone(job); return; }
+        if(job.status === 'queued' || job.status === 'running'){ resetProgressUI(); show('progress'); startPolling(); return; }
+        if(job.status === 'failed'){
+          const rr = await fetch('/api/jobs/' + currentJobId + '/retry', { method: 'POST' });
+          if(!rr.ok){ show('error'); return; }
+          resetProgressUI(); show('progress'); startPolling(); return;
+        }
+      }
+      show('error');
+    } catch(err){ show('error'); }
+  });
+
+  // ---------- готово / скачивание ----------
+  function triggerDownload(jobId){
+    const a = document.createElement('a');
+    a.href = '/api/jobs/' + jobId + '/result.zip';
+    a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function showDone(job){
+    stopPolling();
+    $('progAnim').classList.add('hidden');
+    // предупреждение о неполном покрытии
+    if(job.partial || (job.coverage !== null && job.coverage !== undefined && job.coverage < 99.5)){
+      $('doneWarn').textContent = 'Обработано ' + formatCoverage(job.coverage) + '% расшифровок — подробности в резюме.';
+      $('doneWarn').classList.remove('hidden');
+    } else {
+      $('doneWarn').classList.add('hidden');
+    }
+    show('done');
+    try {
+      const key = 'zvonki_dl_' + job.id;
+      if(!localStorage.getItem(key)){
+        localStorage.setItem(key, '1');
+        triggerDownload(job.id);
+      }
+    } catch(e){ /* localStorage может быть недоступен */ }
+  }
+  $('dlAgainBtn').addEventListener('click', function(){ if(currentJobId){ triggerDownload(currentJobId); } });
+
+  // ---------- предпросмотр ----------
+  function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function renderPreviewTable(data){
+    const cols = data.columns || [], rows = data.rows || [];
+    $('pvName').textContent = data.name || '';
+    const meta = '· ' + rows.length + ' строк · ' + cols.length + ' колонок';
+    $('pvMeta').textContent = meta;
+    $('pvFootMeta').textContent = (data.name || '') + ' ' + meta;
+    if(!cols.length){ $('pvBody').innerHTML = '<div class="pv-empty">Файл пуст.</div>'; return; }
+    let h = '<table><thead><tr>' + cols.map(function(c){ return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function(r){ h += '<tr>' + cols.map(function(_, i){ return '<td>' + esc(r[i]) + '</td>'; }).join('') + '</tr>'; });
+    h += '</tbody></table>';
+    const body = $('pvBody');
+    body.innerHTML = h;
+    body.scrollTop = 0; body.scrollLeft = 0;
+  }
+  function setFull(full){
+    drawer.classList.toggle('full', full);
+    document.body.classList.toggle('preview-full', full);
+    expandBtn.textContent = full ? '⤡ Свернуть' : '⤢ Развернуть';
+  }
+  function closePreview(){
+    drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
+    setFull(false);
+    document.body.classList.remove('preview-open');
+    document.querySelectorAll('#fileBtns .fb').forEach(function(b){ b.classList.remove('active'); });
+  }
+  async function openPreview(key){
+    if(!currentJobId) return;
+    const alreadyActive = drawer.classList.contains('open') && document.querySelector('#fileBtns .fb[data-key="' + key + '"]').classList.contains('active');
+    if(alreadyActive){ closePreview(); return; }
+    document.querySelectorAll('#fileBtns .fb').forEach(function(b){ b.classList.toggle('active', b.dataset.key === key); });
+    if(window.innerWidth <= 1000){ setFull(true); } else { setFull(false); }
+    drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('preview-open');
+    $('pvName').textContent = 'Загрузка…'; $('pvMeta').textContent = ''; $('pvFootMeta').textContent = '';
+    $('pvBody').innerHTML = '<div class="pv-empty">Загружаем предпросмотр…</div>';
+    const seq = ++previewSeq;
+    try {
+      const resp = await fetch('/api/jobs/' + currentJobId + '/preview/' + key, { cache: 'no-store' });
+      if(!resp.ok) throw new Error('preview error');
+      const data = await resp.json();
+      if(seq === previewSeq){ renderPreviewTable(data); }
+    } catch(err){
+      if(seq === previewSeq){ $('pvBody').innerHTML = '<div class="pv-empty">Не удалось загрузить предпросмотр.</div>'; }
+    }
+  }
+  document.querySelectorAll('#fileBtns .fb').forEach(function(b){
+    b.addEventListener('click', function(){ openPreview(b.dataset.key); });
+  });
+  $('pvClose').addEventListener('click', closePreview);
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && drawer.classList.contains('open')){ closePreview(); } });
+  expandBtn.addEventListener('click', function(){ setFull(!drawer.classList.contains('full')); });
+
+  renderFiles();
+  show('start');
+})();
+</script>
+</body>
+</html>

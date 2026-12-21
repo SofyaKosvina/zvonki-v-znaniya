@@ -1,0 +1,151 @@
+name: zvonki-v-znaniya
+
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    container_name: zvonki-vllm
+    restart: unless-stopped
+    command:
+      - --model
+      - ${HF_MODEL_ID:-Qwen/Qwen3-30B-A3B-Instruct-2507}
+      - --served-model-name
+      - ${VLLM_MODEL:-qwen3-30b-a3b}
+      - --max-model-len
+      - ${MAX_MODEL_LEN:-65536}
+      - --gpu-memory-utilization
+      - "0.90"
+    environment:
+      HF_HOME: /root/.cache/huggingface
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)\" || exit 1"]
+      interval: 20s
+      timeout: 8s
+      retries: 30
+      start_period: 900s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zvonki-app:local
+    container_name: zvonki-app
+    restart: unless-stopped
+    environment:
+      VLLM_BASE_URL: http://vllm:8000/v1
+      VLLM_MODEL: ${VLLM_MODEL:-qwen3-30b-a3b}
+      VLLM_API_KEY: ${VLLM_API_KEY:-dummy}
+      DATA_DIR: /data
+      PROMPTS_DIR: /app/prompts
+      MAX_MODEL_LEN: ${MAX_MODEL_LEN:-65536}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-16384}
+      BATCH_DOC_TOKENS: ${BATCH_DOC_TOKENS:-20000}
+      MERGE_INPUT_TOKENS: ${MERGE_INPUT_TOKENS:-14000}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-900}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-3}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      PRICE_PER_HOUR_RUB: ${PRICE_PER_HOUR_RUB:-212.54}
+    volumes:
+      - app_data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - vllm
+    networks: [internal]
+
+  # ---------- мониторинг (профиль monitoring) ----------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: zvonki-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks: [internal]
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: zvonki-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus]
+    networks: [internal]
+
+  pushgateway:
+    image: prom/pushgateway:latest
+    container_name: zvonki-pushgateway
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    networks: [internal]
+
+  dcgm-exporter:
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:3.3.8-3.6.0-ubuntu22.04
+    container_name: zvonki-dcgm-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    cap_add: [SYS_ADMIN]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [internal]
+    # Если образ недоступен, уберите сервис dcgm-exporter — остальные дашборды продолжат работать.
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: zvonki-node-exporter
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    networks: [internal]
+
+volumes:
+  hf_cache:
+  app_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  internal:
+    driver: bridge

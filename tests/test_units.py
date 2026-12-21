@@ -1,0 +1,134 @@
+"""Юнит-тесты: парсер, валидатор, батчер, экспорт, загрузки."""
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pytest
+
+from app.batcher import build_batches, split_document
+from app.exporter import build_summary, dedupe_and_renumber, make_zip, read_preview, write_results, FinalizeStats
+from app.parser import PackageParseError, parse_package, package_to_text
+from app.uploads import Document, UploadError, ingest_uploads
+from app.validator import sanitize_package
+
+from .helpers import sample_pkg_text
+
+
+def test_parse_valid_package():
+    pkg = parse_package(sample_pkg_text())
+    assert set(pkg.tables) == {"summary", "qa", "contradictions", "recommendations"}
+    assert len(pkg.tables["qa"].rows) == 1
+    assert pkg.tables["qa"].rows[0][1] == "Оплата, лимиты и блокировка связи"
+    assert pkg.tables["qa"].columns[0] == "ID"
+
+
+def test_parse_requires_markers():
+    with pytest.raises(PackageParseError) as e:
+        parse_package("просто текст без маркеров")
+    assert any("маркер" in m.lower() for m in e.value.errors)
+
+
+def test_parse_missing_file_and_bad_header():
+    txt = sample_pkg_text().replace("=== FILE: рекомендации.csv ===", "=== FILE: лишнее.csv ===")
+    with pytest.raises(PackageParseError) as e:
+        parse_package(txt)
+    joined = " ".join(e.value.errors)
+    assert "рекомендации.csv" in joined
+    assert "неизвестное имя" in joined
+
+    bad = sample_pkg_text().replace(
+        "ID;тема;вопрос;ответ;источник;цитата_вопроса;цитата_ответа;примечания",
+        "ID;тема;вопрос",
+    )
+    with pytest.raises(PackageParseError) as e2:
+        parse_package(bad)
+    assert any("заголовок" in m for m in e2.value.errors)
+
+
+def test_parse_tolerates_extra_semicolon_and_code_fences():
+    txt = "```\n" + sample_pkg_text().replace("уверенность=0.9, флаги: нет", "уверенность=0.9; флаги: ;") + "\n```"
+    pkg = parse_package(txt)
+    assert len(pkg.tables["qa"].rows) == 1
+    assert pkg.warnings  # склеено в последнюю колонку
+
+
+def test_sanitize_drops_invalid_rows_and_normalizes():
+    contra = "K01;Оплата;Вопрос;Вариант 1: а || Вариант 2: б;1) a (1) || 2) b (2);Цитата;1) а || 2) б;Причина: x; Что проверить: y;странный тип;очень высокая;9"
+    bad_qa = "P002;Оплата;;Ответ;call.txt;Цитата;Цитата;уверенность=0.5, флаги: нет"
+    pkg = parse_package(sample_pkg_text(contra_row=contra, extra_qa=[bad_qa]))
+    vr = sanitize_package(pkg)
+    assert len(vr.package.tables["qa"].rows) == 1  # строка без вопроса удалена
+    row = vr.package.tables["contradictions"].rows[0]
+    assert row[8] == "потенциальное"  # тип нормализован
+    assert row[9] == "средняя"
+    assert row[10] == "2"
+    assert any("удалено строк" in w for w in vr.warnings)
+
+
+def test_batcher_packs_and_splits():
+    docs = [Document("a.txt", "А" * 500), Document("b.txt", "Б" * 500)]
+    batches = build_batches(docs, lambda t: max(1, len(t) // 10), budget=100)
+    assert len(batches) >= 2
+    assert all(b.tokens <= 110 for b in batches)
+    # длинный документ режется на фрагменты
+    big = Document("long.txt", "\n".join(["строка " + "x" * 80 for _ in range(100)]))
+    frags = split_document(big, lambda t: max(1, len(t) // 10), budget=80)
+    assert len(frags) > 1
+    assert all("фрагмент" in f[0] for f in frags)
+
+
+def test_export_roundtrip_and_zip(tmp_path):
+    pkg = parse_package(sample_pkg_text(theme="Оплата"))
+    pkg = sanitize_package(pkg).package
+    pkg, warns = dedupe_and_renumber(pkg)
+    assert pkg.tables["qa"].rows[0][0] == "P001"
+    assert pkg.tables["recommendations"].rows[0][0] == "R01"
+    stats = FinalizeStats(files_uploaded=1, docs_total=1, coverage_pct=100.0, partial=False)
+    pkg.tables["summary"] = build_summary(stats, pkg)
+    assert pkg.tables["summary"].rows[0][0] == "Сколько файлов/звонков/фрагментов обработано"
+    paths = write_results(pkg, tmp_path / "result")
+    raw = paths["qa"].read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")  # UTF-8 BOM
+    assert b"\r\n" in raw
+    prev = read_preview(paths["qa"])
+    assert prev["columns"][0] == "ID" and len(prev["rows"]) == 1
+    zp = make_zip(paths, tmp_path / "result" / "result.zip")
+    with zipfile.ZipFile(zp) as zf:
+        names = set(zf.namelist())
+    assert names == {"резюме.csv", "вопрос-ответ.csv", "противоречия.csv", "рекомендации.csv"}
+
+
+def test_package_to_text_roundtrip():
+    pkg = parse_package(sample_pkg_text())
+    pkg2 = parse_package(package_to_text(pkg))
+    assert pkg2.tables["qa"].rows == pkg.tables["qa"].rows
+
+
+def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):
+    from app.config import Settings
+    s = Settings()
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        zf.writestr("inner/good.txt", "Алло, добрый день. У меня вопрос по счёту. Подскажите, как пополнить?")
+        zf.writestr("inner/__MACOSX/._x", "ignored")
+        zf.writestr("bad.bin", "x")
+    items = [
+        {"filename": "c1.txt", "data": "Здравствуйте! Вопрос клиента про подключение услуги и тарифы, ответ оператора.".encode("cp1251"), "too_large": False},
+        {"filename": "c2.json", "data": '{"messages":[{"role":"Клиент","text":"Сколько стоит подключение?"},{"role":"Оператор","text":"Тысяча рублей."}]}'.encode(), "too_large": False},
+        {"filename": "dup.txt", "data": "Здравствуйте! Вопрос клиента про подключение услуги и тарифы, ответ оператора.".encode("cp1251"), "too_large": False},
+        {"filename": "empty.txt", "data": b"   ", "too_large": False},
+        {"filename": "img.png", "data": b"\x89PNG....", "too_large": False},
+        {"filename": "arc.zip", "data": zip_buf.getvalue(), "too_large": False},
+    ]
+    res = ingest_uploads(items, tmp_path, s)
+    names = [d.name for d in res.docs]
+    assert "c1.txt" in names and "c2.json" in names and "good.txt" in names
+    assert res.duplicates == 1
+    reasons = {r["file"]: r["reason"] for r in res.rejected}
+    assert reasons["empty.txt"] == "no_text"
+    assert reasons["img.png"] == "unsupported_format"
+    assert "good" in res.docs[1].text or "Клиент" in res.docs[1].text
+    # все отклонены
+    with pytest.raises(UploadError):
+        ingest_uploads([{"filename": "x.txt", "data": b"", "too_large": False}], tmp_path / "job2", s)

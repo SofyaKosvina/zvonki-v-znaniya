@@ -1,0 +1,55 @@
+"""Загрузка промптов и служебные сообщения пользователя."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .config import Settings
+
+
+def load_prompt(settings: Settings, filename: str, fallback_file: str | None = None) -> str:
+    p = Path(settings.prompts_dir) / filename
+    if not p.exists() and fallback_file:
+        alt = Path(settings.prompts_dir) / fallback_file
+        if alt.exists():
+            p = alt
+    if not p.exists():
+        raise FileNotFoundError(f"Не найден файл промпта: {p}")
+    return p.read_text(encoding="utf-8")
+
+
+def load_system_prompt(settings: Settings) -> str:
+    return load_prompt(settings, "system_prompt.txt")
+
+
+def load_reduce_prompt(settings: Settings) -> str:
+    return load_prompt(settings, "reduce_prompt_draft.txt", "reduce_prompt.txt")
+
+
+def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
+    return (
+        f"ВХОДНЫЕ ДАННЫЕ: часть {part_i} из {part_n}.\n\n"
+        f"{batch_text}\n\n"
+        "Обработай приведённые расшифровки строго по инструкции и верни текстовый пакет из 4 CSV."
+    )
+
+
+def build_reduce_message(packages_text: list[str]) -> str:
+    body = []
+    for i, text in enumerate(packages_text, start=1):
+        body.append(f"=== ПАКЕТ {i} ===\n{text}\n=== КОНЕЦ ПАКЕТА {i} ===")
+    return (
+        "ВХОДНЫЕ ДАННЫЕ: результаты обработки частей корпуса (пакеты батчей).\n\n"
+        + "\n\n".join(body)
+        + "\n\nСведи все пакеты в один итоговый текстовый пакет из 4 CSV по инструкции."
+    )
+
+
+def repair_instruction(errors: list[str]) -> str:
+    errs = "; ".join(errors[:12])
+    return (
+        "Твой предыдущий ответ не прошёл проверку формата: "
+        f"{errs}. "
+        "Верни заново ПОЛНЫЙ текстовый пакет ровно из четырёх файлов: резюме.csv, вопрос-ответ.csv, "
+        "противоречия.csv, рекомендации.csv — с маркерами === FILE: имя.csv === и === END FILE ===, "
+        "без текста вне файлов, без markdown и без пояснений. Соблюдай точные имена и порядок колонок."
+    )

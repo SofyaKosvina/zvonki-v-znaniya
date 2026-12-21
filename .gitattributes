@@ -1,0 +1,5 @@
+# Все shell-скрипты должны иметь LF-переводы строк (для Linux-сервера)
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

@@ -37,21 +37,78 @@
 Скриншоты состояний интерфейса — в [`docs/screenshots/`](docs/screenshots/):
 `upload.png`, `progress.png`, `done.png`, `preview.png`, `partial.png`, `error.png`.
 
+## Быстрый старт на GPU (immers.cloud)
+
+Пошагово — в [`docs/RUNBOOK.md`](docs/RUNBOOK.md). Коротко, на сервере с Ubuntu и A100:
+
+```bash
+git clone https://github.com/SofyaKosvina/zvonki-v-znaniya.git
+cd zvonki-v-znaniya
+bash scripts/bootstrap.sh                # добавить --monitoring для Grafana/Prometheus
+```
+
+На ноутбуке — SSH-туннель и браузер:
+
+```bash
+ssh -L 8080:localhost:8080 -L 3000:localhost:3000 ubuntu@IP_СЕРВЕРА
+# открыть http://localhost:8080
+```
+
+Всё в Docker Compose: `vllm` (официальный образ + модель Qwen3-30B-A3B-Instruct-2507), `app` (FastAPI + пайплайн + страница), профиль `monitoring` (Prometheus, Grafana, Pushgateway, DCGM Exporter, node_exporter). Наружу публикуются только `127.0.0.1:8080` и `127.0.0.1:3000`.
+
 ## Структура репозитория
 
 ```
 README.md                     — описание проекта
-.gitignore                    — что не коммитим (секреты, данные, модели)
-docs/
-  index.html                  — согласованный макет интерфейса
-  logo-zvonki.png             — логотип
-  fonts/                      — шрифт Unbounded (кириллица + латиница)
-  plan.md                     — согласованный архитектурный план и регламенты
-  metrics.md                  — метрики и дизайн дашборда (Prometheus/Grafana)
-  screenshots/                — скриншоты состояний интерфейса
+Dockerfile                    — образ приложения
+docker-compose.yml            — vllm + app + профиль monitoring
+.env.example                  — переменные окружения (без секретов)
+requirements.txt / -dev.txt   — зависимости приложения и тестов
+app/
+  main.py                     — FastAPI: API заданий, превью, скачивание, /metrics, /healthz
+  config.py                   — настройки из окружения
+  db.py                       — SQLite-хранилище заданий
+  uploads.py                  — приём и проверка TXT/JSON/ZIP (лимиты, кодировки, дедупликация)
+  batcher.py                  — разбиение корпуса на батчи и фрагменты
+  prompts.py                  — загрузка промптов и служебные сообщения
+  llm.py                      — клиент vLLM (повторы, таймауты, подсчёт токенов)
+  chatflow.py                 — вызов LLM → разбор → ремонтные попытки
+  parser.py                   — разбор текстового пакета (4 CSV с маркерами) в таблицы
+  validator.py                — валидация и автоисправление таблиц
+  reduce.py                   — иерархическая склейка результатов батчей
+  exporter.py                 — дедупликация, нумерация, резюме, CSV и ZIP
+  pipeline.py                 — оркестрация задания: map → reduce → экспорт, чекпоинты
+  worker.py                   — фоновая очередь, восстановление после перезапуска, очистка
+  metrics.py                  — метрики Prometheus
+  static/index.html           — рабочее веб-приложение (реальный API)
+  static/logo-zvonki.png, fonts/ — ассеты интерфейса
 prompts/
   system_prompt.txt           — системный промпт обработки расшифровок
-  reduce_prompt_draft.txt     — черновик промпта склейки батчей
+  reduce_prompt_draft.txt     — промпт склейки батчей (reduce)
+scripts/
+  bootstrap.sh                — подготовка Ubuntu + Docker + NVIDIA toolkit + запуск
+  tunnel.sh                   — SSH-туннель к приложению и Grafana
+  logs.sh / stop.sh           — логи контейнеров / остановка
+monitoring/
+  prometheus.yml              — конфигурация сбора метрик
+  grafana/provisioning/       — автоподключение Prometheus и дашбордов
+  grafana/dashboards/         — дашборды «LLM и GPU», «Пайплайн и бизнес»
+tests/
+  test_units.py, test_pipeline.py, test_api.py, helpers.py — тесты (pytest, без GPU)
+docs/
+  index.html, logo-zvonki.png, fonts/, screenshots/ — согласованный макет (GitHub Pages)
+  plan.md                     — архитектурный план и регламенты
+  metrics.md                  — метрики и дашборд
+  RUNBOOK.md                  — аренда, запуск, туннель, остановка/Shelve/Delete
+```
+
+## Тесты
+
+Локально, без GPU и без vLLM (используется заглушка LLM):
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
 ```
 
 ## Статус
@@ -59,10 +116,11 @@ prompts/
 - [x] Согласованы концепция, промпт, модель, архитектура, лимиты и обработка ошибок
 - [x] Согласован макет интерфейса
 - [x] Заведён репозиторий, подготовлены документация и промпты
-- [ ] Развёртывание на A100 (immers.cloud): контейнеры vLLM + приложение
-- [ ] Реализация пайплайна (батчи, reduce-склейка, валидация, экспорт CSV)
-- [ ] Мониторинг (Prometheus/Grafana) и офлайн-оценка качества (`eval_runner.py`)
-- [ ] Пилот на примерах расшифровок и проверка эталона
+- [x] Реализованы приложение и пайплайн: батчи, reduce-склейка, валидация, экспорт CSV, автозагрузка, предпросмотр
+- [x] Docker/Compose, скрипты развёртывания под immers.cloud, конфигурация мониторинга, тесты
+- [ ] Первое развёртывание и прогон на A100 (immers.cloud)
+- [ ] Офлайн-оценка качества (`eval_runner.py`) и проверка эталона
+- [ ] Пилот на примерах расшифровок
 
 ## Приватность и данные
 
