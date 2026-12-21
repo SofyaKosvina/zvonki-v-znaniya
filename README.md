@@ -31,8 +31,11 @@
 
 Согласованный макет лежит в [`docs/index.html`](docs/index.html) и открывается локально в браузере (переключатель «Демо-состояние» показывает все экраны: загрузка → обработка → готово → готово с неполным покрытием → сервис недоступен).
 
-После включения GitHub Pages макет будет доступен по ссылке:
+Макет также опубликован через GitHub Pages:
 **https://sofyakosvina.github.io/zvonki-v-znaniya/**
+
+Скриншоты состояний интерфейса — в [`docs/screenshots/`](docs/screenshots/):
+`upload.png`, `progress.png`, `done.png`, `preview.png`, `partial.png`, `error.png`.
 
 ## Структура репозитория
 
