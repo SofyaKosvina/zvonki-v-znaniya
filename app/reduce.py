@@ -12,6 +12,7 @@ from .validator import sanitize_package
 
 
 class Reducer:
+    """Иерархическая склейка пакетов батчей через reduce-промпт."""
     def __init__(
         self,
         llm: LLMClient,
@@ -19,6 +20,7 @@ class Reducer:
         reduce_prompt: str,
         on_progress: Callable[[float], None] | None = None,
     ):
+        """Сохраняет клиент LLM, настройки, промпт и callback прогресса."""
         self.llm = llm
         self.s = settings
         self.prompt = reduce_prompt
@@ -49,6 +51,7 @@ class Reducer:
             return self._merge_group([left, right], 2)
 
     def merge(self, packages: list[Package]) -> Package:
+        """Склеивает все пакеты в один: группирует по бюджету токенов, вызывает модель, повторяет раунды, пока не останется один пакет. Вызывает on_progress(0..1)."""
         if len(packages) == 1:
             return sanitize_package(packages[0]).package
         total_steps = max(1, len(packages) - 1)

@@ -10,6 +10,7 @@ from .validator import sanitize_package
 
 
 def _parse_error_kind(msg: str) -> str:
+    """Классифицирует ошибку парсинга для метрики kb_parse_errors_total."""
     m = msg.lower()
     if "маркер" in m:
         return "missing_marker"

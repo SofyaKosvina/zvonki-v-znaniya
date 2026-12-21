@@ -15,6 +15,7 @@ from .config import Settings
 
 
 class UploadError(Exception):
+    """Ошибка загрузки: сообщение для пользователя и список отклонённых файлов."""
     def __init__(self, message: str, rejected: list[dict[str, str]] | None = None):
         super().__init__(message)
         self.message = message
@@ -23,6 +24,7 @@ class UploadError(Exception):
 
 @dataclass
 class Document:
+    """Принятый документ (звонок): отображаемое имя, текст и путь хранения."""
     name: str          # отображаемое имя (используется в «источник»)
     text: str
     stored: str = ""   # путь относительно папки задания
@@ -30,6 +32,7 @@ class Document:
 
 @dataclass
 class IngestResult:
+    """Итог приёма файлов: документы, счётчики, отклонённые файлы."""
     docs: list[Document] = field(default_factory=list)
     files_uploaded: int = 0
     duplicates: int = 0
@@ -38,6 +41,7 @@ class IngestResult:
 
 
 def _decode_text(data: bytes) -> str | None:
+    """Декодирует байты в текст (UTF-8 с BOM или cp1251); бинарные данные возвращают None."""
     if b"\x00" in data[:4096]:
         return None
     for enc in ("utf-8-sig", "cp1251"):
@@ -49,6 +53,7 @@ def _decode_text(data: bytes) -> str | None:
 
 
 def _letters_count(text: str) -> int:
+    """Сколько букв в тексте (порог «есть ли вообще текст»)."""
     return sum(1 for ch in text[:200000] if ch.isalpha())
 
 
@@ -82,6 +87,7 @@ def _normalize_json(text: str) -> str | None:
     out: list[str] = []
 
     def walk(v):
+        """Рекурсивно собирает строковые значения из JSON в порядке обхода."""
         if isinstance(v, str):
             s = v.strip()
             if s:
@@ -114,6 +120,7 @@ def _prepare_text(filename: str, data: bytes) -> tuple[str | None, str | None]:
 
 
 def _safe_display_name(base: str, used: set[str]) -> str:
+    """Делает безопасное уникальное отображаемое имя файла."""
     base = base.replace("\\", "/").split("/")[-1].strip() or "document.txt"
     base = re.sub(r"[\x00-\x1f]", "", base)
     if base in used:
@@ -138,6 +145,7 @@ def ingest_uploads(items: list[dict], job_dir: Path, s: Settings) -> IngestResul
     total_bytes = 0
 
     def reject(name: str, reason: str):
+        """Учитывает отклонённый файл в списке и метриках."""
         res.rejected.append({"file": name, "reason": reason})
         metrics.FILES_REJECTED.labels(reason=reason).inc()
         metrics.FILES_TOTAL.labels(result="rejected").inc()

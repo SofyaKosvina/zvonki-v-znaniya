@@ -15,15 +15,18 @@ _stop = threading.Event()
 
 
 def enqueue(job_id: str) -> None:
+    """Добавляет задание в очередь и обновляет метрику размера очереди."""
     _q.put(job_id)
     metrics.JOBS_IN_QUEUE.set(_q.qsize())
 
 
 def queue_size() -> int:
+    """Текущий размер очереди."""
     return _q.qsize()
 
 
 def _cleanup_old() -> None:
+    """Удаляет задания и их каталоги старше срока хранения."""
     try:
         for jid in db.old_jobs(settings.retention_days):
             try:
@@ -36,6 +39,7 @@ def _cleanup_old() -> None:
 
 
 def _loop() -> None:
+    """Цикл воркера: берёт задания из очереди и выполняет их по одному."""
     while not _stop.is_set():
         try:
             job_id = _q.get(timeout=0.5)
@@ -52,6 +56,7 @@ def _loop() -> None:
 
 
 def start_worker() -> None:
+    """Запускает фоновый поток-воркер и возвращает в очередь незавершённые задания (после рестарта)."""
     global _thread
     if _thread and _thread.is_alive():
         return
@@ -67,6 +72,7 @@ def start_worker() -> None:
 
 
 def stop_worker() -> None:
+    """Останавливает воркер (используется при завершении приложения)."""
     _stop.set()
     if _thread:
         _thread.join(timeout=5)

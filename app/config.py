@@ -9,6 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 def _int(name: str, default: int) -> int:
+    """Читает целочисленную настройку из переменной окружения (при ошибке — значение по умолчанию)."""
     v = os.getenv(name)
     try:
         return int(v) if v not in (None, "") else default
@@ -17,6 +18,7 @@ def _int(name: str, default: int) -> int:
 
 
 def _float(name: str, default: float) -> float:
+    """Читает дробную настройку из переменной окружения (при ошибке — значение по умолчанию)."""
     v = os.getenv(name)
     try:
         return float(v) if v not in (None, "") else default
@@ -27,6 +29,7 @@ def _float(name: str, default: float) -> float:
 @dataclass
 class Settings:
     # LLM / vLLM
+    """Настройки сервиса: параметры vLLM, лимиты загрузки, таймауты, тариф и пути к данным."""
     vllm_base_url: str = field(default_factory=lambda: os.getenv("VLLM_BASE_URL", "http://vllm:8000/v1"))
     vllm_model: str = field(default_factory=lambda: os.getenv("VLLM_MODEL", "qwen3-30b-a3b"))
     vllm_api_key: str = field(default_factory=lambda: os.getenv("VLLM_API_KEY", "dummy"))
@@ -58,6 +61,7 @@ class Settings:
     price_per_hour_rub: float = field(default_factory=lambda: _float("PRICE_PER_HOUR_RUB", 212.54))
 
     def ensure_dirs(self) -> None:
+        """Создаёт каталог данных, если его ещё нет."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
 
 

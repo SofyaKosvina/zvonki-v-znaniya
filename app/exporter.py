@@ -13,6 +13,7 @@ from .parser import FILES, Package, Table
 
 @dataclass
 class FinalizeStats:
+    """Сводные показатели задания для формирования резюме.csv."""
     files_uploaded: int = 0
     docs_total: int = 0
     duplicates: int = 0
@@ -41,6 +42,7 @@ SUMMARY_REQUIRED = [
 
 
 def dedupe_and_renumber(pkg: Package) -> tuple[Package, list[str]]:
+    """Объединяет смысловые дубли, сортирует строки и перенумеровывает ID (P001…, K01…, R01…)."""
     warnings: list[str] = []
     tables: dict[str, Table] = {}
 
@@ -117,12 +119,14 @@ def dedupe_and_renumber(pkg: Package) -> tuple[Package, list[str]]:
 
 
 def _fmt_pct(v: float) -> str:
+    """Форматирует процент покрытия (100 без дробной части, иначе до десятых)."""
     if v >= 99.95:
         return "100"
     return f"{v:.1f}".rstrip("0").rstrip(".")
 
 
 def build_summary(stats: FinalizeStats, pkg: Package) -> Table:
+    """Формирует резюме.csv: обязательные показатели считает бэкенд, дополнительные строки берёт из резюме модели, добавляет ограничения и пояснения."""
     cols = FILES["summary"][1]
     themes = {r[1].strip() for r in pkg.tables["qa"].rows if r[1].strip()}
     pairs_n = len(pkg.tables["qa"].rows)
@@ -189,6 +193,7 @@ def build_summary(stats: FinalizeStats, pkg: Package) -> Table:
 
 
 def write_results(pkg: Package, result_dir: Path) -> dict[str, Path]:
+    """Пишет четыре CSV в кодировке UTF-8 с BOM и разделителем «;», без переводов строк внутри ячеек."""
     result_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
     for key, (fname, cols) in FILES.items():
@@ -207,6 +212,7 @@ def write_results(pkg: Package, result_dir: Path) -> dict[str, Path]:
 
 
 def make_zip(paths: dict[str, Path], zip_path: Path) -> Path:
+    """Упаковывает 4 CSV в result.zip."""
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for key in ("summary", "qa", "contradictions", "recommendations"):
@@ -216,6 +222,7 @@ def make_zip(paths: dict[str, Path], zip_path: Path) -> Path:
 
 
 def read_preview(csv_path: Path) -> dict:
+    """Читает CSV для предпросмотра в браузере: колонки и строки."""
     text = csv_path.read_text(encoding="utf-8-sig")
     reader = csv.reader(io.StringIO(text), delimiter=";")
     rows = list(reader)

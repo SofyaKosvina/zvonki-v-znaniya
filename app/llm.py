@@ -13,6 +13,7 @@ from .config import Settings
 
 
 class LLMError(Exception):
+    """Базовая ошибка клиента LLM."""
     pass
 
 
@@ -30,6 +31,7 @@ class OutputTruncatedError(LLMError):
 
 @dataclass
 class ChatResult:
+    """Результат одного вызова чата: текст ответа, причина завершения и токены."""
     text: str
     finish_reason: str = "stop"
     prompt_tokens: int = 0
@@ -37,7 +39,9 @@ class ChatResult:
 
 
 class LLMClient:
+    """Клиент OpenAI-совместимого API vLLM: чат, счёт токенов, повторы при сбоях."""
     def __init__(self, settings: Settings):
+        """Создаёт HTTP-клиент с таймаутами из настроек."""
         self.s = settings
         self.base_url = settings.vllm_base_url.rstrip("/")
         self.model = settings.vllm_model
@@ -49,6 +53,7 @@ class LLMClient:
 
     # ---------- токены ----------
     def count_tokens(self, text: str) -> int:
+        """Считает токены через /tokenize vLLM; при недоступности — эвристика по длине. Кэширует результаты."""
         if not text:
             return 0
         key = hashlib.md5(text.encode("utf-8", "ignore")).hexdigest()
@@ -80,10 +85,12 @@ class LLMClient:
 
     # ---------- запросы ----------
     def _headers(self) -> dict[str, str]:
+        """HTTP-заголовки для запросов к vLLM (Bearer-ключ)."""
         return {"Authorization": f"Bearer {self.s.vllm_api_key}", "Content-Type": "application/json"}
 
     def chat(self, messages: list[dict[str, str]], *, max_tokens: int | None = None,
              temperature: float | None = None, stage: str = "map") -> ChatResult:
+        """Отправляет messages в /chat/completions. Повторяет при сетевых ошибках/5xx/429 (до llm_max_retries), переводит переполнение контекста в ContextOverflowError, обрыв по длине — в OutputTruncatedError. Пишет метрики LLM."""
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -161,6 +168,7 @@ class LLMClient:
         raise LLMTransportError(f"vLLM недоступен: {last_err}")
 
     def close(self) -> None:
+        """Закрывает HTTP-клиент."""
         try:
             self._http.close()
         except Exception:

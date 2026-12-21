@@ -25,6 +25,7 @@ GENERIC_ERROR = "Сервис временно недоступен. Попро�
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Жизненный цикл приложения: инициализация БД/метрик/воркера при старте и остановка при выходе."""
     settings.ensure_dirs()
     db.init_db()
     metrics.init_metrics(settings.price_per_hour_rub)
@@ -40,16 +41,19 @@ app.mount("/metrics", make_asgi_app())
 
 @app.get("/healthz")
 def healthz():
+    """Проверка живости приложения для healthcheck Docker."""
     return {"status": "ok"}
 
 
 @app.get("/")
 def index():
+    """Отдаёт главную страницу веб-интерфейса."""
     return FileResponse(str(STATIC_DIR / "index.html"))
 
 
 @app.post("/api/jobs")
 async def create_job(files: list[UploadFile] = File(...)):
+    """Принимает multipart-загрузку: читает файлы с ограничением размера, проверяет и создаёт задание, ставит его в очередь. Возвращает id задания."""
     if len(files) > settings.max_files:
         raise HTTPException(status_code=422, detail=f"Слишком много файлов: {len(files)} (максимум {settings.max_files}).")
     if db.count_queued() + worker.queue_size() >= settings.max_queue:
@@ -87,6 +91,7 @@ async def create_job(files: list[UploadFile] = File(...)):
 
 
 def _job_or_404(job_id: str) -> dict:
+    """Возвращает задание из БД или 404."""
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Задание не найдено")
@@ -95,6 +100,7 @@ def _job_or_404(job_id: str) -> dict:
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
+    """Статус задания для polling из браузера: статус, прогресс, покрытие, готовность результата."""
     job = _job_or_404(job_id)
     zip_path = job_dir(job_id) / "result" / "result.zip"
     result_ready = job["status"] == "done" and zip_path.exists()
@@ -111,6 +117,7 @@ def get_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/retry")
 def retry_job(job_id: str):
+    """Перезапускает упавшее задание с теми же загруженными файлами (очищает батчи и результат)."""
     job = _job_or_404(job_id)
     if job["status"] == "failed":
         if db.count_queued() + worker.queue_size() >= settings.max_queue:
@@ -130,6 +137,7 @@ def retry_job(job_id: str):
 
 
 def _require_done(job_id: str) -> dict:
+    """Проверяет, что задание завершено, иначе 404."""
     job = _job_or_404(job_id)
     if job["status"] != "done":
         raise HTTPException(status_code=404, detail="Результат ещё не готов")
@@ -138,6 +146,7 @@ def _require_done(job_id: str) -> dict:
 
 @app.get("/api/jobs/{job_id}/result.zip")
 def download_zip(job_id: str):
+    """Отдаёт result.zip с четырьмя CSV (Content-Disposition для автозагрузки)."""
     _require_done(job_id)
     p = job_dir(job_id) / "result" / "result.zip"
     if not p.exists():
@@ -147,6 +156,7 @@ def download_zip(job_id: str):
 
 @app.get("/api/jobs/{job_id}/files/{key}")
 def download_file(job_id: str, key: str):
+    """Отдаёт один CSV из результата."""
     _require_done(job_id)
     if key not in FILES:
         raise HTTPException(status_code=404, detail="Файл не найден")
@@ -158,6 +168,7 @@ def download_file(job_id: str, key: str):
 
 @app.get("/api/jobs/{job_id}/preview/{key}")
 def preview_file(job_id: str, key: str):
+    """Возвращает JSON с колонками и строками CSV для предпросмотра в браузере."""
     _require_done(job_id)
     if key not in FILES:
         raise HTTPException(status_code=404, detail="Файл не найден")

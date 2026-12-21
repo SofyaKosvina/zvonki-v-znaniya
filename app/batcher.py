@@ -9,6 +9,7 @@ from .uploads import Document
 
 @dataclass
 class Batch:
+    """Один батч для модели: текст блоков звонков, оценка токенов и состав фрагментов."""
     index: int
     text: str                       # блоки документов для вставки в сообщение
     tokens: int                     # оценка токенов текста батча (без промпта)
@@ -24,6 +25,7 @@ def _split_text_lines(text: str, max_chars: int) -> list[str]:
     cur_len = 0
 
     def flush():
+        """Сохраняет накопленные строки как очередной фрагмент и очищает буфер."""
         nonlocal cur, cur_len
         if cur:
             chunks.append("\n".join(cur).strip())
@@ -93,6 +95,7 @@ def build_batches(docs: list[Document], count_tokens: Callable[[str], int], budg
     cur_tokens = 0
 
     def flush():
+        """Фиксирует накопленный батч и начинает новый."""
         nonlocal cur_texts, cur_frags, cur_tokens
         if not cur_frags:
             return

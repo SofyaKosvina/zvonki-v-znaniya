@@ -35,34 +35,42 @@ FILES: dict[str, tuple[str, list[str]]] = {
 
 @dataclass
 class Table:
+    """Плоская таблица CSV: колонки и строки (список списков строк)."""
     columns: list[str]
     rows: list[list[str]] = field(default_factory=list)
 
     def as_dicts(self) -> list[dict[str, str]]:
+        """Возвращает строки как словари {колонка: значение}."""
         return [dict(zip(self.columns, r)) for r in self.rows]
 
     def to_dict(self) -> dict:
+        """Сериализует таблицу в словарь (для чекпоинта parsed.json)."""
         return {"columns": self.columns, "rows": self.rows}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Table":
+        """Восстанавливает таблицу из словаря чекпоинта."""
         return cls(columns=list(d["columns"]), rows=[list(r) for r in d["rows"]])
 
 
 @dataclass
 class Package:
+    """Результат ответа модели: 4 таблицы + предупреждения парсера."""
     tables: dict[str, Table]
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
+        """Сериализует пакет (все таблицы и предупреждения) в словарь."""
         return {"tables": {k: t.to_dict() for k, t in self.tables.items()}, "warnings": self.warnings}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Package":
+        """Восстанавливает пакет из словаря чекпоинта."""
         return cls(tables={k: Table.from_dict(v) for k, v in d["tables"].items()}, warnings=list(d.get("warnings", [])))
 
 
 class PackageParseError(Exception):
+    """Ошибка формата ответа модели: содержит список конкретных замечаний."""
     def __init__(self, errors: list[str]):
         super().__init__("; ".join(errors))
         self.errors = errors
@@ -79,6 +87,7 @@ _NAME_ALIASES = {
 
 
 def _norm_name(name: str) -> str:
+    """Нормализует имя файла из маркера (регистр, кавычки, путь, ё→е)."""
     n = (name or "").strip().strip("`'\"*_ ").lower().replace("ё", "е")
     if "/" in n or "\\" in n:
         n = n.replace("\\", "/").split("/")[-1]
@@ -86,6 +95,7 @@ def _norm_name(name: str) -> str:
 
 
 def _lookup_key(name: str) -> str | None:
+    """Сопоставляет имя файла из ответа с одним из четырёх ожидаемых ключей."""
     n = _norm_name(name)
     if n in _NAME_ALIASES:
         return _NAME_ALIASES[n]
@@ -126,6 +136,7 @@ def _extract_blocks(text: str) -> list[tuple[str, str]]:
 
 
 def _parse_csv_block(content: str, expected: list[str], filename: str) -> tuple[Table, list[str]]:
+    """Разбирает один CSV-блок: проверяет заголовок, склеивает лишние разделители, дополняет недостающие колонки, убирает переводы строк внутри ячеек."""
     warnings: list[str] = []
     text = content.lstrip("\ufeff").strip("\r\n")
     # убираем возможные code fence строки внутри блока
@@ -231,4 +242,5 @@ def package_to_text(pkg: Package) -> str:
 
 
 def tables_rows_text(pkg: Package) -> int:
+    """Сколько всего строк данных в пакете (для логов/отладки)."""
     return sum(len(t.rows) for t in pkg.tables.values())

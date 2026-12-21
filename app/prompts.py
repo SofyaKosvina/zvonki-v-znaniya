@@ -7,6 +7,7 @@ from .config import Settings
 
 
 def load_prompt(settings: Settings, filename: str, fallback_file: str | None = None) -> str:
+    """Читает файл промпта из каталога prompts (с запасным именем файла)."""
     p = Path(settings.prompts_dir) / filename
     if not p.exists() and fallback_file:
         alt = Path(settings.prompts_dir) / fallback_file
@@ -18,14 +19,17 @@ def load_prompt(settings: Settings, filename: str, fallback_file: str | None = N
 
 
 def load_system_prompt(settings: Settings) -> str:
+    """Загружает системный промпт обработки расшифровок."""
     return load_prompt(settings, "system_prompt.txt")
 
 
 def load_reduce_prompt(settings: Settings) -> str:
+    """Загружает промпт склейки батчей (reduce)."""
     return load_prompt(settings, "reduce_prompt_draft.txt", "reduce_prompt.txt")
 
 
 def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
+    """Формирует пользовательское сообщение с частью корпуса для map-вызова."""
     return (
         f"ВХОДНЫЕ ДАННЫЕ: часть {part_i} из {part_n}.\n\n"
         f"{batch_text}\n\n"
@@ -34,6 +38,7 @@ def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
 
 
 def build_reduce_message(packages_text: list[str]) -> str:
+    """Формирует сообщение со списком пакетов для reduce-вызова."""
     body = []
     for i, text in enumerate(packages_text, start=1):
         body.append(f"=== ПАКЕТ {i} ===\n{text}\n=== КОНЕЦ ПАКЕТА {i} ===")
@@ -45,6 +50,7 @@ def build_reduce_message(packages_text: list[str]) -> str:
 
 
 def repair_instruction(errors: list[str]) -> str:
+    """Текст ремонтного указания модели со списком ошибок формата."""
     errs = "; ".join(errors[:12])
     return (
         "Твой предыдущий ответ не прошёл проверку формата: "

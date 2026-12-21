@@ -57,4 +57,5 @@ GPU_COST_ESTIMATE = Counter("kb_gpu_cost_estimate_rub_total", "Оценка ст
 
 
 def init_metrics(price_per_hour: float) -> None:
+    """Инициализирует метрики, зависящие от настроек (тариф GPU)."""
     PRICE_PER_HOUR.set(price_per_hour)

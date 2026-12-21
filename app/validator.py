@@ -13,16 +13,19 @@ PRIORITY_ALLOWED = ["1", "2", "3"]
 
 @dataclass
 class ValidationResult:
+    """Результат валидации: очищенный пакет, предупреждения и счётчики исправлений."""
     package: Package
     warnings: list[str] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=dict)
 
 
 def _clean(v: str) -> str:
+    """Убирает BOM, лишние пробелы и переводы строк в значении ячейки."""
     return re.sub(r"\s+", " ", str(v or "").replace("\ufeff", "")).strip()
 
 
 def _match_option(value: str, allowed: list[str], default: str) -> tuple[str, bool]:
+    """Приводит значение к одному из допустимых вариантов (или к значению по умолчанию)."""
     v = _clean(value).lower()
     for a in allowed:
         if v == a.lower():
@@ -35,6 +38,7 @@ def _match_option(value: str, allowed: list[str], default: str) -> tuple[str, bo
 
 
 def sanitize_package(pkg: Package) -> ValidationResult:
+    """Проверяет таблицы по чек-листу промпта: удаляет строки без обязательных полей, обрезает цитаты до 300 знаков, нормализует тип/серьёзность/приоритет, чистит пустые строки. Возвращает новый пакет и список предупреждений."""
     warnings: list[str] = list(pkg.warnings)
     counts: dict[str, int] = {}
     tables: dict[str, Table] = {}

@@ -20,10 +20,12 @@ from .uploads import Document
 
 
 class PipelineError(Exception):
+    """Неисправимая ошибка обработки задания (задание помечается failed)."""
     pass
 
 
 def job_dir(job_id: str) -> Path:
+    """Каталог задания: uploads, batches, result, logs.txt."""
     return settings.data_dir / "jobs" / job_id
 
 
@@ -63,6 +65,7 @@ def _split_item_text(text: str, count_tokens) -> tuple[str, str]:
 
 
 def _concat_packages(packages: list[Package]) -> Package:
+    """Детерминированная склейка пакетов без LLM (запасной вариант, если reduce не удался)."""
     tables: dict[str, Table] = {}
     warnings: list[str] = []
     for key, (_, cols) in FILES.items():
@@ -77,6 +80,7 @@ def _concat_packages(packages: list[Package]) -> Package:
 
 
 def _update_progress(job_id: str, value: int, last: list[int]) -> None:
+    """Монотонно обновляет прогресс задания в БД (0..100)."""
     v = max(last[0], min(100, int(value)))
     if v != last[0]:
         last[0] = v
@@ -84,6 +88,7 @@ def _update_progress(job_id: str, value: int, last: list[int]) -> None:
 
 
 def _run(job_id: str) -> dict:
+    """Основной сценарий: читает загруженные документы, строит батчи, выполняет map с чекпоинтами/повторами/делением, при необходимости reduce, финализирует и пишет результат + метрики."""
     t_start = time.time()
     jdir = job_dir(job_id)
     job = db.get_job(job_id)
@@ -162,6 +167,7 @@ def _run(job_id: str) -> dict:
             max_tokens = min(settings.max_output_tokens, settings.max_model_len - input_tokens - 256)
 
             def do_split(reason: str):
+                """Пытается разделить текущий батч пополам и поставить половины в начало очереди; False, если глубина деления исчерпана."""
                 if item["depth"] >= settings.max_split_depth:
                     return False
                 left, right = _split_item_text(item["text"], llm.count_tokens)
@@ -239,6 +245,7 @@ def _run(job_id: str) -> dict:
         merge_fallback = False
         if len(packages) > 1:
             def on_prog(frac: float):
+                """Переводит прогресс reduce (0..1) в проценты задания (70..95)."""
                 _update_progress(job_id, 70 + int(25 * frac), last_progress)
 
             reducer = Reducer(llm, settings, reduce_prompt, on_progress=on_prog)
