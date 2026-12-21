@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Звонки в знания — макет интерфейса</title>
+<style>
+  @font-face{font-family:'Unbounded';src:url('fonts/Unbounded-cyrillic.woff2') format('woff2');font-weight:200 900;font-style:normal;font-display:swap;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+  @font-face{font-family:'Unbounded';src:url('fonts/Unbounded-latin.woff2') format('woff2');font-weight:200 900;font-style:normal;font-display:swap}
+  :root{--bg:#f4f5f8;--card:#fff;--text:#1c1e26;--muted:#6b7080;--line:#e6e8ee;--accent:#4f46e5;--accent2:#4338ca;--green:#16a34a;--green-bg:#ecfdf3;--amber:#b45309;--amber-bg:#fff7e6;--red:#dc2626;--red-bg:#fef2f2}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',Arial,sans-serif;line-height:1.45;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{flex:0 0 auto;background:#fff;border-bottom:1px solid var(--line);position:relative}
+  .topbar-in{max-width:880px;margin:0 auto;padding:8px 24px;display:flex;align-items:center;justify-content:center;gap:16px}
+  .brand{display:flex;align-items:center;gap:12px;font-family:'Unbounded','Segoe UI',Arial,sans-serif;font-weight:600;font-size:21px;line-height:1.15;letter-spacing:-.01em;color:#171a24}
+  .logo{height:52px;display:flex;align-items:center;flex:0 0 auto}
+  .logo img{height:52px;width:auto;display:block}
+  .demo{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);position:absolute;right:16px;top:50%;transform:translateY(-50%);white-space:nowrap;z-index:2}
+  .demo select{font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  .wrap{flex:1 1 auto;min-height:0;max-width:880px;margin:0 auto;padding:14px 24px 16px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#d3d6e3 transparent}
+  .wrap::-webkit-scrollbar{width:8px}
+  .wrap::-webkit-scrollbar-thumb{background:#d3d6e3;border-radius:4px}
+  .wrap::-webkit-scrollbar-track{background:transparent}
+  h1{font-size:24px;line-height:1.25;margin:0 0 4px}
+  .lead{font-size:14.5px;color:#3d4152;margin:0 0 12px;max-width:760px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 22px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,24,40,.04)}
+  .drop{border:2px dashed #c9cdd9;border-radius:14px;padding:18px 18px;text-align:center;background:#fafbfe;transition:.15s}
+  .drop:hover{border-color:var(--accent);background:#f5f5ff}
+  .drop .ico{font-size:24px;line-height:1}
+  .drop .t{font-size:15px;font-weight:600;margin-top:4px}
+  .drop .h{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .files{margin-top:10px;display:flex;flex-direction:column;gap:4px;max-height:212px;overflow-y:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:#cfd3e1 transparent}
+  .files::-webkit-scrollbar{width:6px}
+  .files::-webkit-scrollbar-thumb{background:#cfd3e1;border-radius:3px}
+  .files::-webkit-scrollbar-track{background:transparent}
+  .file{display:flex;align-items:center;gap:10px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;flex:0 0 auto}
+  .file .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file .size{color:var(--muted);font-size:13px;white-space:nowrap}
+  .file .x{border:0;background:none;color:var(--muted);font-size:17px;cursor:pointer;padding:0 4px;border-radius:6px}
+  .file .x:hover{background:var(--red-bg);color:var(--red)}
+  .actions{margin-top:12px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .btn{font:inherit;font-size:14.5px;font-weight:600;border:0;border-radius:10px;padding:9px 20px;cursor:pointer}
+  .btn-primary{background:var(--accent);color:#fff}
+  .btn-primary:hover{background:var(--accent2)}
+  .btn-ghost{background:#fff;color:var(--text);border:1px solid var(--line)}
+  .btn-ghost:hover{border-color:#c9cdd9}
+  .hidden{display:none!important}
+  /* progress */
+  .progress-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+  .progress-head .st{font-size:16px;font-weight:600}
+  .progress-head .pct{font-size:28px;font-weight:700;color:var(--accent)}
+  .bar{height:12px;border-radius:8px;background:#e9eaf2;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .25s linear}
+  .progress-foot{margin-top:10px;font-size:13px;color:var(--muted)}
+  /* completion animation: request finished, auto-download starts soon */
+  .anim{display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 0 4px}
+  .anim svg{width:66px;height:66px;overflow:visible}
+  .anim .circ{fill:none;stroke:#16a34a;stroke-width:4;stroke-linecap:round;stroke-dasharray:170;stroke-dashoffset:170;animation:drawCirc .6s ease forwards}
+  .anim .tick{fill:none;stroke:#16a34a;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:44;stroke-dashoffset:44;animation:drawTick .4s .55s ease forwards}
+  @keyframes drawCirc{to{stroke-dashoffset:0}}
+  @keyframes drawTick{to{stroke-dashoffset:0}}
+  .anim .t{font-size:17px;font-weight:700;margin-top:10px;animation:fadeUp .4s .8s both}
+  .anim .s{font-size:13px;color:var(--muted);margin-top:4px;animation:fadeUp .4s 1s both}
+  .anim .dots::after{display:inline-block;width:1.2em;text-align:left;content:'';animation:dots 1.2s steps(4,end) infinite}
+  @keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}100%{content:'...'}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .saved{animation:fadeUp .35s ease both}
+  /* result */
+  .res-head{display:flex;align-items:center;gap:12px}
+  .badge{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;flex:0 0 auto}
+  .badge.g{background:var(--green-bg);color:var(--green)}
+  .badge.r{background:var(--red-bg);color:var(--red)}
+  .res-title{font-size:18px;font-weight:700}
+  .res-desc{font-size:14px;color:var(--muted)}
+  .result-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+  .saved{font-size:13px;color:var(--green);margin-top:10px}
+  .warn-box{margin-top:12px;background:var(--amber-bg);border-radius:10px;padding:10px 14px;font-size:14px;color:#78350f}
+  .files-label{font-size:13px;color:var(--muted);margin:18px 0 8px}
+  .file-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fb{display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;font-weight:600;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fafbfe;color:var(--text);cursor:pointer;transition:.12s}
+  .fb:hover{border-color:var(--accent);color:var(--accent)}
+  .fb.active{border-color:var(--accent);background:#eef2ff;color:var(--accent2)}
+  .fb .arr{margin-left:auto;color:var(--muted);font-weight:400}
+  .foot{margin-top:6px;font-size:11.5px;color:var(--muted);text-align:center}
+  .gets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .get{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:#fafbfe;font-size:12.3px;color:#3d4152;line-height:1.35}
+  .get b{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--text);margin-bottom:2px}
+  .gets-title{font-size:15px;font-weight:700}
+  #cardGets{padding:14px 22px}
+  @media (max-width:760px){ .gets{grid-template-columns:1fr} }
+
+  /* right-side preview panel: split view, main content shrinks and stays clickable */
+  :root{--pv-w: min(1000px, 58vw)}
+  .drawer{position:fixed;top:0;right:0;height:100vh;width:var(--pv-w);background:#fff;border-left:1px solid var(--line);box-shadow:-10px 0 30px rgba(15,23,42,.10);z-index:50;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .25s ease, width .25s ease;visibility:hidden}
+  .drawer.open{transform:none;visibility:visible}
+  .drawer.full{width:100vw;border-left:0}
+  body.preview-open .wrap{margin-left:0;margin-right:var(--pv-w);max-width:none;transition:margin-right .25s ease}
+  body.preview-open .topbar{margin-right:var(--pv-w);transition:margin-right .25s ease}
+  body.preview-open .demo{display:none}
+  body.preview-open .topbar-in{max-width:880px}
+  body.preview-full .topbar, body.preview-full .wrap{visibility:hidden}
+  .pv-head{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);flex:0 0 auto;background:#fff}
+  .pv-title{font-size:15px;font-weight:700;white-space:nowrap}
+  .pv-meta{font-size:12px;color:var(--muted);white-space:nowrap;margin-left:2px}
+  .pv-actions{margin-left:auto;display:flex;gap:6px}
+  .pv-btn{font:inherit;font-size:13px;border:1px solid var(--line);background:#fff;color:var(--text);border-radius:8px;padding:6px 10px;cursor:pointer}
+  .pv-btn:hover{border-color:#c9cdd9;background:#f7f8fb}
+  .pv-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 18px;background:#fbfcfe}
+  .pv-body table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px;line-height:1.4;background:#fff;border:1px solid #e2e6ef;border-radius:10px;overflow:hidden}
+  .pv-body th{background:#f0f2f8;text-align:left;padding:8px 10px;border-bottom:1px solid #dfe3ee;border-right:1px solid #e6e9f0;font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:1}
+  .pv-body td{padding:8px 10px;border-bottom:1px solid #edf0f6;border-right:1px solid #edf0f6;vertical-align:top;min-width:130px;max-width:340px}
+  .pv-body tr:last-child td{border-bottom:0}
+  .pv-body th:last-child,.pv-body td:last-child{border-right:0}
+  .pv-foot{font-size:12px;color:var(--muted);padding:9px 20px;border-top:1px solid var(--line);background:#fff;flex:0 0 auto;display:flex;justify-content:space-between;gap:10px}
+  @media (max-width:1000px){
+    .file-btns{grid-template-columns:1fr}
+    .drawer{width:100vw}
+    body.preview-open .wrap{margin-right:0}
+    body.preview-open .topbar{margin-right:0}
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><img src="logo-zvonki.png" alt=""></div>
+      Звонки в знания
+    </div>
+    <div class="demo">Демо-состояние:
+      <select id="state">
+        <option value="upload">1. Загрузка файлов</option>
+        <option value="progress">2. Обработка</option>
+        <option value="done">3. Готово</option>
+        <option value="partial">4. Готово (покрытие 78%)</option>
+        <option value="error">5. Сервис недоступен</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="heroBlock">
+    <h1>Загрузите расшифровки звонков</h1>
+    <p class="lead">Модель сама проанализирует разговоры, выделит темы, найдёт противоречия и сформирует основу для вашей RAG-базы знаний. После обработки вы получите архив из 4 CSV-файлов.</p>
+  </div>
+
+  <!-- UPLOAD -->
+  <div class="card" id="cardUpload">
+    <div class="drop">
+      <div class="ico">⇪</div>
+      <div class="t">Перетащите файлы сюда или нажмите, чтобы выбрать</div>
+      <div class="h">TXT, JSON или ZIP · до 100 файлов · до 5 МБ на файл, всего до 50 МБ</div>
+    </div>
+    <div class="files" id="fileList">
+      <div class="file"><span>📄</span><span class="name">gpt-tests-4-true.txt</span><span class="size">10,4 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-8-true.txt</span><span class="size">26,0 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-54-true.txt</span><span class="size">40,8 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-41-true.txt</span><span class="size">0,9 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-7-true.txt</span><span class="size">15,7 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-13-true.txt</span><span class="size">26,8 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-42-true.txt</span><span class="size">8,2 КБ</span><button class="x" title="Убрать">×</button></div>
+      <div class="file"><span>📄</span><span class="name">gpt-tests-58-true.txt</span><span class="size">11,5 КБ</span><button class="x" title="Убрать">×</button></div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" id="runBtn">Обработать</button>
+    </div>
+  </div>
+
+  <!-- PROGRESS -->
+  <div class="card hidden" id="cardProgress">
+    <div class="progress-head">
+      <div class="st" id="progStatus">Обработка…</div>
+      <div class="pct" id="progPct">0%</div>
+    </div>
+    <div class="bar"><i id="progBar"></i></div>
+    <div class="progress-foot" id="progFoot">Обычно занимает несколько минут. Страницу можно свернуть — обработка продолжится.</div>
+    <div class="anim hidden" id="progAnim">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle class="circ" cx="32" cy="32" r="27"></circle>
+        <path class="tick" d="M19 33 l9 9 l17 -19"></path>
+      </svg>
+      <div class="t">Обработка завершена</div>
+      <div class="s">Загрузка начнётся автоматически<span class="dots"></span></div>
+    </div>
+  </div>
+
+  <!-- DONE -->
+  <div class="card hidden" id="cardDone">
+    <div class="res-head">
+      <div class="badge g">✓</div>
+      <div>
+        <div class="res-title" id="doneTitle">Готово</div>
+      </div>
+    </div>
+    <div id="doneWarn" class="warn-box hidden">Обработано 78% расшифровок — подробности в резюме.</div>
+    <div class="result-actions">
+      <button class="btn btn-primary">⬇ Скачать ещё раз</button>
+    </div>
+    <div class="files-label">Файлы в архиве — нажмите, чтобы открыть предпросмотр:</div>
+    <div class="file-btns" id="fileBtns">
+      <button class="fb" data-key="summary">📄 резюме.csv <span class="arr">›</span></button>
+      <button class="fb" data-key="qa">📄 вопрос-ответ.csv <span class="arr">›</span></button>
+      <button class="fb" data-key="contra">📄 противоречия.csv <span class="arr">›</span></button>
+      <button class="fb" data-key="recs">📄 рекомендации.csv <span class="arr">›</span></button>
+    </div>
+  </div>
+
+  <!-- WHAT YOU GET (start page only) -->
+  <div class="card" id="cardGets">
+    <div class="gets-title">Что вы получите</div>
+    <div class="gets">
+      <div class="get"><b>📄 вопрос-ответ.csv</b>Основа для вашей RAG-базы знаний: семантически объединённые пары «вопрос — ответ».</div>
+      <div class="get"><b>📄 резюме.csv</b>Служебный файл: из чего составлена база знаний и как прошла обработка диалогов.</div>
+      <div class="get"><b>📄 рекомендации.csv</b>Советы, каких данных не хватает в диалогах для хорошей работы ИИ-сервисов.</div>
+      <div class="get"><b>📄 противоречия.csv</b>Случаи, когда на один и тот же вопрос операторы отвечали по-разному.</div>
+    </div>
+  </div>
+
+  <!-- ERROR -->
+  <div class="card hidden" id="cardError">
+    <div class="res-head">
+      <div class="badge r">!</div>
+      <div>
+        <div class="res-title">Сервис временно недоступен</div>
+        <div class="res-desc">Попробуйте повторить позже.</div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button class="btn btn-primary" id="retryBtn">↻ Повторить</button>
+    </div>
+  </div>
+
+  <div class="foot">Макет интерфейса · без авторизации · один ползунок прогресса · автозагрузка результата · 4 файла CSV</div>
+</div>
+
+<!-- RIGHT-SIDE PREVIEW PANEL -->
+<aside class="drawer" id="pvDrawer" aria-hidden="true">
+  <div class="pv-head">
+    <span class="pv-title" id="pvName">вопрос-ответ.csv</span>
+    <span class="pv-meta" id="pvMeta"></span>
+    <div class="pv-actions">
+      <button class="pv-btn" id="pvExpand" title="Развернуть на весь экран">⤢ Развернуть</button>
+      <button class="pv-btn" id="pvClose" title="Закрыть">✕</button>
+    </div>
+  </div>
+  <div class="pv-body" id="pvBody"></div>
+  <div class="pv-foot"><span id="pvFootMeta"></span><span>Прокрутка по вертикали и горизонтали</span></div>
+</aside>
+
+<script>
+(function(){
+  const sel = document.getElementById('state');
+  const cUp = document.getElementById('cardUpload'), cPr = document.getElementById('cardProgress'), cDo = document.getElementById('cardDone'), cEr = document.getElementById('cardError'), cGets = document.getElementById('cardGets'), cHero = document.getElementById('heroBlock');
+  const drawer = document.getElementById('pvDrawer');
+  let timer = null;
+
+  // --- sample previews: full column sets, several rows ---
+  const PREVIEW = {
+    qa: {name:'вопрос-ответ.csv', cols:['ID','тема','вопрос','ответ','источник','цитата_вопроса','цитата_ответа','примечания'], rows:[
+      ['P001','Оплата, лимиты и блокировка связи','Как пополнить лицевой счёт, чтобы быстрее включилась связь?','Пополнить счёт можно в личном кабинете или по выставленному счёту; зачисление — в течение 1 рабочего дня.','gpt-tests-58-true.txt (реплики 11-12)','Как мне пополнить лицевой счёт, чтобы связь быстрее включилась?','Пополнить можно в личном кабинете или по счёту, зачисление обычно в течение рабочего дня.','уверенность=0.91; флаги: ;'],
+      ['P002','Настройка услуг и личного кабинета','Как настроить переадресацию входящих на мобильный?','В личном кабинете откройте раздел «Переадресация», укажите номер и сохраните настройки — изменения применяются сразу.','gpt-tests-7-true.txt (реплика 21)','А как сделать, чтобы входящие с сайта шли мне на мобильный?','Поставьте городской номер на сайт и включите переадресацию всех входящих на мобильный в личном кабинете.','уверенность=0.84; флаги: вопрос реконструирован;'],
+      ['P003','Тарифы и стоимость услуг','Сколько стоит речевая аналитика?','Обязательный платёж 1000 ₽, облака — 400 ₽ за 5 ГБ, распознавание — от 0,50 до 1,15 ₽ за минуту; точный расчёт делает менеджер.','gpt-tests-13-true.txt (реплики 12-13)','Это сколько стоит?','Тысяча рублей офлайн, облака четыреста рублей, распознавание от пятидесяти копеек до рубля пятнадцати за минуту.','уверенность=0.93; флаги: ;'],
+      ['P004','Блокировка кабинета и служба безопасности','Почему заблокирован кабинет и отключена связь?','Учётную запись автоматически отключили на основании п. 15.1.5 условий оказания услуг связи — как совершение противоправных действий.','gpt-tests-98-true.txt (реплики 2, 13)','У нас отключили связь, почему у меня заблокирован кабинет?','Вы были отключены системой на основании пункта 15.1.5 условий оказания услуг связи.','уверенность=0.88; флаги: ;'],
+      ['P005','Сроки и статус обращений','Когда включат связь?','Сотрудник передал вопрос руководству; обещали в течение 5 минут решить ситуацию, далее с вами свяжется персональный менеджер.','gpt-tests-58-true.txt (реплики 18, 29)','Мы договаривались, что в 17:00 всё заработает, когда включат?','Передали руководству, обещали в течение пяти минут решить ситуацию.','уверенность=0.79; флаги: ;'],
+      ['P006','Технические сбои и работа сервиса','Что случилось с колл-центром и когда это исправят?','Зафиксирована некорректная работа приложения контакт-центра; информация передана разработчикам, заявке выставлен самый высокий приоритет. Точные сроки не называются.','gpt-tests-42-true.txt (реплики 8, 27)','Звонки идут, их нельзя взять, линия пустая — что происходит?','Сейчас фиксируем некорректную работу приложения контакт-центра, разработчикам передали, приоритет самый высокий.','уверенность=0.86; флаги: ;'],
+      ['P007','Связь с менеджером и эскалация','Не могу дозвониться до менеджера — что делать?','Сотрудник попробует соединить: сначала поговорит с менеджером, если не дозвонится — вернётся к вам; если не получится, оставит сообщение, что вы ждёте звонка.','gpt-tests-59-true.txt (реплики 14, 17)','Я ей звонила, она трубку не берёт, как до неё прорваться?','Я попробую сейчас соединить; если не дозвонюсь, я вернусь к вам обратно, не отключайтесь.','уверенность=0.90; флаги: вопрос реконструирован;']
+    ]},
+    summary: {name:'резюме.csv', cols:['показатель','значение','пояснение'], rows:[
+      ['Сколько файлов/звонков обработано','32',''],
+      ['Сколько диалогов после объединения дублей','30','2 дубля объединены'],
+      ['Сколько тем выделено','8',''],
+      ['Сколько уникальных пар получено','76','после дедупликации'],
+      ['Сколько противоречий','5','фактических — 2, потенциальных — 2, контекстных — 1, ошибок ASR — 0'],
+      ['Покрытие исходных данных, %','78','обработано 78% расшифровок'],
+      ['Сколько звонков не дали ни одной содержательной пары','4','приветствия, автоответчик, служебные звонки'],
+      ['Основные ограничения','ASR, дубли, отсутствие таймкодов','ошибки распознавания сохранены в цитатах'],
+      ['Сколько рекомендаций сформировано','6',''],
+      ['Сколько тем содержат противоречия','3',''],
+      ['Дата обработки','21.12.2026',''],
+      ['Модель','Qwen3-30B-A3B-Instruct-2507','']
+    ]},
+    contra: {name:'противоречия.csv', cols:['ID','тема','вопрос','варианты ответов','источники','цитата_вопроса','цитаты_ответов','причина и что проверить','тип','серьёзность','приоритет'], rows:[
+      ['K01','Тарифы и стоимость услуг','Сколько стоит речевая аналитика?','Вариант 1: 1000 ₽ в месяц || Вариант 2: 1400 ₽ в месяц','1) gpt-tests-13-true.txt (реплика 13) || 2) gpt-tests-4-true.txt (реплика 33)','Это сколько стоит?','1) Тысяча рублей офлайн, плюс облака... || 2) Получается тысяча четыреста в месяц.','Причина: в одном ответе не учтены облака и минуты; Что проверить: актуальный прайс.','фактическое','высокая','1'],
+      ['K02','Оплата, лимиты и блокировка связи','Как пополнить лицевой счёт?','Вариант 1: через личный кабинет || Вариант 2: только по счёту в офисе','1) gpt-tests-58-true.txt (реплика 11) || 2) gpt-tests-12-false.txt (реплика 7)','Как мне пополнить лицевой счёт?','1) Пополнить можно в личном кабинете. || 2) Только по счёту в офисе, иначе не включим.','Причина: разные каналы пополнения; Что проверить: актуальный регламент пополнения.','потенциальное','средняя','2'],
+      ['K03','Сроки и статус обращений','Сколько ещё ждать решения?','Вариант 1: точных сроков нет || Вариант 2: сегодня-завтра','1) gpt-tests-43-true.txt (реплика 21) || 2) gpt-tests-59-true.txt (реплика 19)','Ну откуда на сколько ещё просто ждать?','1) Не могу сказать, вообще не могу. || 2) Сегодня будет настройка.','Причина: разные формулировки сроков; Что проверить: регламентные сроки.','контекстное','низкая','3'],
+      ['K04','Настройка услуг и личного кабинета','Можно ли запретить отображать все номера в карточке сотрудника?','Вариант 1: запретить невозможно || Вариант 2: можно отключить в настройках','1) gpt-tests-11-true.txt (реплика 5) || 2) gpt-tests-7-true.txt (реплика 33)','Можно ли запретить отображение номеров?','1) Запретить её сейчас невозможно. || 2) Это отключается в личном кабинете.','Причина: возможна ошибка распознавания; Что проверить: настройки личного кабинета.','ошибка ASR','низкая','3'],
+      ['K05','Технические сбои и работа сервиса','Когда устранят сбой колл-центра?','Вариант 1: сроки неизвестны || Вариант 2: в течение 5 минут','1) gpt-tests-42-true.txt (реплика 27) || 2) gpt-tests-58-true.txt (реплика 29)','Что случилось с колл-центром и когда исправят?','1) О точных сроках решения сказать не могу. || 2) Обещали в течение пяти минут решить ситуацию.','Причина: разные типы обращений; Что проверить: к какой услуге относится срок.','потенциальное','средняя','2']
+    ]},
+    recs: {name:'рекомендации.csv', cols:['ID','тема','действие','обоснование','приоритет'], rows:[
+      ['R01','Тарифы и стоимость услуг','Добавить актуальный прайс на речевую аналитику','Расхождение в стоимости: 1000 ₽ и 1400 ₽ в месяц (K01)','1'],
+      ['R02','Оплата, лимиты и блокировка связи','Обновить инструкцию по пополнению лицевого счёта','Разные ответы на один вопрос о способах пополнения (K02)','1'],
+      ['R03','Сроки и статус обращений','Зафиксировать регламентные сроки решения обращений','В диалогах нет точных сроков, сотрудники отвечают «не знаю»','2'],
+      ['R04','Блокировка кабинета и служба безопасности','Дополнить карточки по блокировкам и верификации','Мало данных о причинах блокировки и порядке восстановления','2'],
+      ['R05','Технические сбои и работа сервиса','Описать порядок эскалации при сбоях колл-центра','В диалогах нет информации о сроках устранения сбоев','3'],
+      ['R06','Настройка услуг и личного кабинета','Дополнить инструкцию по переадресации и приветствию','В диалогах противоречивые ответы о настройке','3']
+    ]}
+  };
+
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  function renderPreview(key, openDrawer){
+    const d = PREVIEW[key]; if(!d){ return; }
+    document.getElementById('pvName').textContent = d.name;
+    document.getElementById('pvMeta').textContent = '· ' + d.rows.length + ' строк · ' + d.cols.length + ' колонок';
+    let h = '<table><thead><tr>' + d.cols.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join('') + '</tr></thead><tbody>';
+    d.rows.forEach(function(r){ h += '<tr>' + r.map(function(c){ return '<td>'+esc(c)+'</td>'; }).join('') + '</tr>'; });
+    h += '</tbody></table>';
+    const body = document.getElementById('pvBody');
+    body.innerHTML = h;
+    body.scrollTop = 0; body.scrollLeft = 0;
+    document.getElementById('pvFootMeta').textContent = d.name + ' · ' + d.rows.length + ' строк · ' + d.cols.length + ' колонок';
+    document.querySelectorAll('#fileBtns .fb').forEach(function(b){ b.classList.toggle('active', b.dataset.key === key); });
+    if(openDrawer){
+      drawer.classList.add('open'); drawer.setAttribute('aria-hidden','false');
+      document.body.classList.add('preview-open');
+    }
+  }
+
+  const expandBtn = document.getElementById('pvExpand');
+  function setFull(full){
+    drawer.classList.toggle('full', full);
+    document.body.classList.toggle('preview-full', full);
+    expandBtn.textContent = full ? '⤡ Свернуть' : '⤢ Развернуть';
+  }
+  function openPreview(key){
+    setFull(window.innerWidth <= 1000);
+    renderPreview(key, true);
+  }
+  function closePreview(){
+    drawer.classList.remove('open'); drawer.setAttribute('aria-hidden','true');
+    setFull(false);
+    document.body.classList.remove('preview-open');
+    document.querySelectorAll('#fileBtns .fb').forEach(function(b){ b.classList.remove('active'); });
+  }
+  document.getElementById('pvClose').addEventListener('click', closePreview);
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && drawer.classList.contains('open')){ closePreview(); } });
+  expandBtn.addEventListener('click', function(){ setFull(!drawer.classList.contains('full')); });
+  document.querySelectorAll('#fileBtns .fb').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(drawer.classList.contains('open') && b.classList.contains('active')){ closePreview(); return; }
+      openPreview(b.dataset.key);
+    });
+  });
+
+  function show(state){
+    [cUp,cPr,cDo,cEr].forEach(function(c){ c.classList.add('hidden'); });
+    if(timer){ clearInterval(timer); timer = null; }
+    closePreview();
+    cGets.classList.toggle('hidden', state !== 'upload');
+    cHero.classList.toggle('hidden', state !== 'upload');
+    if(state === 'upload'){ cUp.classList.remove('hidden'); }
+    if(state === 'progress'){
+      cPr.classList.remove('hidden');
+      let p = 0;
+      const bar = document.getElementById('progBar'), pct = document.getElementById('progPct'), st = document.getElementById('progStatus');
+      const barBox = bar.parentElement, foot = document.getElementById('progFoot'), anim = document.getElementById('progAnim');
+      barBox.classList.remove('hidden'); pct.classList.remove('hidden'); st.classList.remove('hidden'); foot.classList.remove('hidden');
+      anim.classList.add('hidden');
+      // cheerful rotating statuses depending on progress
+      const statuses = [
+        [0,  'Внимательно читаем все расшифровки…'],
+        [10, 'Разбираемся, кто клиент, а кто оператор…'],
+        [22, 'Убираем дубли и повторы…'],
+        [36, 'Выделяем темы разговоров…'],
+        [50, 'Собираем пары «вопрос — ответ»…'],
+        [64, 'Ищем противоречия в ответах…'],
+        [78, 'Сверяем цитаты с расшифровками…'],
+        [90, 'Готовим рекомендации и собираем CSV…']
+      ];
+      let lastStatus = -1;
+      function updateStatus(val){
+        let idx = 0;
+        for(let i = 0; i < statuses.length; i++){ if(val >= statuses[i][0]) idx = i; }
+        if(idx !== lastStatus){ lastStatus = idx; st.textContent = statuses[idx][1]; }
+      }
+      updateStatus(0);
+      pct.textContent = '0%'; bar.style.width = '0%';
+      timer = setInterval(function(){
+        p = Math.min(100, p + Math.max(0.5, (100 - p) * 0.035));
+        bar.style.width = p.toFixed(1) + '%'; pct.textContent = Math.round(p) + '%';
+        updateStatus(p);
+        if(p >= 99.9){
+          clearInterval(timer); timer = null;
+          // 100%: show completion animation, then switch to the result screen
+          pct.classList.add('hidden'); st.classList.add('hidden'); barBox.classList.add('hidden'); foot.classList.add('hidden');
+          anim.classList.remove('hidden');
+          setTimeout(function(){ if(sel.value === 'progress'){ sel.value = 'done'; show('done'); } }, 2600);
+        }
+      }, 120);
+    }
+    if(state === 'done' || state === 'partial'){
+      cDo.classList.remove('hidden');
+      document.getElementById('doneTitle').textContent = 'Готово';
+      document.getElementById('doneWarn').classList.toggle('hidden', state !== 'partial');
+    }
+    if(state === 'error'){ cEr.classList.remove('hidden'); }
+  }
+  sel.addEventListener('change', function(){ show(sel.value); });
+  document.getElementById('runBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
+  document.getElementById('retryBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
+  document.querySelectorAll('.file .x').forEach(function(b){ b.addEventListener('click', function(){ b.parentElement.remove(); }); });
+  show('upload');
+})();
+</script>
+</body>
+</html>
