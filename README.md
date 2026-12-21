@@ -56,6 +56,12 @@ ssh -L 8080:localhost:8080 -L 3000:localhost:3000 ubuntu@IP_СЕРВЕРА
 
 Всё в Docker Compose: `vllm` (официальный образ + модель Qwen3-30B-A3B-Instruct-2507), `app` (FastAPI + пайплайн + страница), профиль `monitoring` (Prometheus, Grafana, Pushgateway, DCGM Exporter, node_exporter). Наружу публикуются только `127.0.0.1:8080` и `127.0.0.1:3000`.
 
+## Презентация и диаграммы
+
+- Презентация проекта (15 слайдов, стиль исходного драфта): [`docs/presentation/Звонки_в_знания_презентация.pptx`](docs/presentation/Звонки_в_знания_презентация.pptx) и PDF-версия [`docs/presentation/Звонки_в_знания_презентация.pdf`](docs/presentation/Звонки_в_знания_презентация.pdf).
+- Архитектурная диаграмма: [`docs/diagrams/architecture.png`](docs/diagrams/architecture.png) (исходники `.svg` / `.html` рядом).
+- Sequence-диаграмма: [`docs/diagrams/sequence.png`](docs/diagrams/sequence.png) (исходники `.svg` / `.html` рядом).
+
 ## Структура репозитория
 
 ```
@@ -97,6 +103,8 @@ tests/
   test_units.py, test_pipeline.py, test_api.py, helpers.py — тесты (pytest, без GPU)
 docs/
   index.html, logo-zvonki.png, fonts/, screenshots/ — согласованный макет (GitHub Pages)
+  diagrams/                   — архитектурная и sequence-диаграммы (PNG + SVG/HTML)
+  presentation/               — презентация проекта (PPTX + PDF)
   plan.md                     — архитектурный план и регламенты
   metrics.md                  — метрики и дашборд
   RUNBOOK.md                  — аренда, запуск, туннель, остановка/Shelve/Delete
