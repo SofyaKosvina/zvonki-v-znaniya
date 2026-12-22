@@ -49,8 +49,9 @@
   .btn-icon svg{width:19px;height:19px;display:block}
   .hidden{display:none!important}
   /* progress */
-  .progress-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+  .progress-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px}
   .progress-head .st{font-size:16px;font-weight:600}
+  .progress-head .right{display:flex;align-items:center;gap:12px;flex:0 0 auto}
   .progress-head .pct{font-size:28px;font-weight:700;color:var(--accent)}
   .bar{height:12px;border-radius:8px;background:#e9eaf2;overflow:hidden}
   .bar > i{display:block;height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .25s linear}
@@ -175,7 +176,12 @@
   <div class="card hidden" id="cardProgress">
     <div class="progress-head">
       <div class="st" id="progStatus">Обработка…</div>
-      <div class="pct" id="progPct">0%</div>
+      <div class="right">
+        <div class="pct" id="progPct">0%</div>
+        <button class="btn btn-ghost btn-icon home-btn" type="button" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+        </button>
+      </div>
     </div>
     <div class="bar"><i id="progBar"></i></div>
     <div class="progress-foot" id="progFoot">Обычно занимает несколько минут. Страницу можно свернуть — обработка продолжится.</div>
@@ -196,7 +202,7 @@
       <div>
         <div class="res-title" id="doneTitle">Готово</div>
       </div>
-      <button class="btn btn-ghost btn-icon res-again" id="againBtn" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
+      <button class="btn btn-ghost btn-icon res-again home-btn" id="againBtn" type="button" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
       </button>
     </div>
@@ -232,6 +238,9 @@
         <div class="res-title">Сервис временно недоступен</div>
         <div class="res-desc">Попробуйте повторить позже.</div>
       </div>
+      <button class="btn btn-ghost btn-icon res-again home-btn" type="button" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+      </button>
     </div>
     <div class="result-actions">
       <button class="btn btn-primary" id="retryBtn">↻ Повторить</button>
@@ -406,11 +415,12 @@
   sel.addEventListener('change', function(){ show(sel.value); });
   document.getElementById('runBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
   document.getElementById('retryBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
-  document.getElementById('againBtn').addEventListener('click', function(){
+  function goHome(){
     sel.value = 'upload';
     show('upload');
     document.querySelector('.wrap').scrollTop = 0;
-  });
+  }
+  document.querySelectorAll('.home-btn').forEach(function(b){ b.addEventListener('click', goHome); });
   document.querySelectorAll('.file .x').forEach(function(b){ b.addEventListener('click', function(){ b.parentElement.remove(); }); });
   show('upload');
 })();
