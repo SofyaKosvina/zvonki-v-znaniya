@@ -58,7 +58,7 @@ ssh -L 8080:localhost:8080 -L 3000:localhost:3000 ubuntu@IP_СЕРВЕРА
 
 ## Презентация и диаграммы
 
-- Презентация проекта (15 слайдов, стиль исходного драфта): [`docs/presentation/Звонки_в_знания_презентация.pptx`](docs/presentation/Звонки_в_знания_презентация.pptx) и PDF-версия [`docs/presentation/Звонки_в_знания_презентация.pdf`](docs/presentation/Звонки_в_знания_презентация.pdf).
+- Презентация проекта (19 слайдов, стиль исходного драфта): [`docs/presentation/Звонки_в_знания_презентация.pptx`](docs/presentation/Звонки_в_знания_презентация.pptx) и PDF-версия [`docs/presentation/Звонки_в_знания_презентация.pdf`](docs/presentation/Звонки_в_знания_презентация.pdf).
 - Архитектурная диаграмма: [`docs/diagrams/architecture.png`](docs/diagrams/architecture.png) (исходники `.svg` / `.html` рядом).
 - Sequence-диаграмма: [`docs/diagrams/sequence.png`](docs/diagrams/sequence.png) (исходники `.svg` / `.html` рядом).
 
