@@ -68,8 +68,8 @@ ssh -L 8080:localhost:8080 -L 3000:localhost:3000 ubuntu@IP_СЕРВЕРА
 README.md                     — описание проекта
 Dockerfile                    — образ приложения
 docker-compose.yml            — vllm + app + профиль monitoring
-.env.a100.example             — конфиг для NVIDIA A100 80 ГБ (bf16, контекст 64k, батчи 16k, 5 потоков)
-.env.rtx4090.example          — конфиг для RTX 4090 24 ГБ (AWQ 4-bit, FP8 KV, контекст 32k, 4 потока)
+.env.a100.example             — конфиг для NVIDIA A100 80 ГБ (bf16, контекст 64k, батчи 16k, map 5 / reduce 3 потока)
+.env.rtx4090.example          — конфиг для RTX 4090 24 ГБ (AWQ 4-bit, FP8 KV, контекст 32k, map 4 / reduce 2 потока)
 requirements.txt / -dev.txt   — зависимости приложения и тестов
 app/
   main.py                     — FastAPI: API заданий, превью, скачивание, /metrics, /healthz

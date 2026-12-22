@@ -12,7 +12,7 @@ from app.parser import PackageParseError, concat_packages, parse_package, packag
 from app.uploads import Document, UploadError, ingest_uploads
 from app.validator import sanitize_package
 
-from .helpers import sample_pkg_text
+from .helpers import FakeLLM, sample_pkg_text
 
 
 def test_parse_valid_package():
@@ -175,6 +175,70 @@ def test_reducer_local_fallback_on_truncated_output():
     assert fake.calls >= 1
     assert reducer.fallback_groups >= 1
     assert reducer.fallback_warnings
+    assert len(merged.tables["qa"].rows) == 2
+
+
+def test_reducer_runs_chunks_in_parallel():
+    import threading
+    import time
+    from app.config import Settings
+    from app.reduce import Reducer
+
+    class SlowReduceLLM(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self._lock = threading.Lock()
+            self.active = 0
+            self.max_active = 0
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            if stage == "reduce":
+                with self._lock:
+                    self.active += 1
+                    self.max_active = max(self.max_active, self.active)
+                time.sleep(0.08)
+                try:
+                    return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+                finally:
+                    with self._lock:
+                        self.active -= 1
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+
+    s = Settings(merge_input_tokens=400, reduce_concurrency=2, max_output_tokens=6000, max_model_len=16384)
+    pkgs = [parse_package(sample_pkg_text(q=f"Вопрос {i}?", a=f"Ответ {i}.")) for i in range(6)]
+    fake = SlowReduceLLM()
+    reducer = Reducer(fake, s, "reduce prompt")
+    merged = reducer.merge(pkgs)
+    assert fake.max_active >= 2
+    assert len(merged.tables["qa"].rows) >= 1
+
+
+def test_reducer_skips_hopeless_recombine():
+    from app.config import Settings
+    from app.llm import OutputTruncatedError
+    from app.reduce import Reducer
+
+    class TruncOnceLLM(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self.reduce_calls = 0
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            if stage == "reduce":
+                self.reduce_calls += 1
+                raise OutputTruncatedError("ответ оборван по лимиту токенов")
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+
+    s = Settings(max_output_tokens=1024, max_model_len=16384, merge_input_tokens=14000, reduce_concurrency=1)
+    p1 = parse_package(sample_pkg_text(q="Вопрос 1?", a="Ответ 1."))
+    p2 = parse_package(sample_pkg_text(q="Вопрос 2?", a="Ответ 2."))
+    p1.tables["qa"].rows[0][3] = "Очень длинный ответ. " * 80
+    p2.tables["qa"].rows[0][3] = "Очень длинный ответ. " * 80
+    fake = TruncOnceLLM()
+    reducer = Reducer(fake, s, "reduce prompt")
+    merged = reducer._merge_group([p1, p2], 0)
+    assert fake.reduce_calls == 1  # повторный вызов на склейку половин не тратился
+    assert reducer.fallback_groups == 1
     assert len(merged.tables["qa"].rows) == 2
 
 
