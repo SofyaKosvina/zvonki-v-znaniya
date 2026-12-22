@@ -45,7 +45,7 @@ cd zvonki-v-znaniya
 bash scripts/bootstrap.sh
 ```
 
-Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 64k, батчи 6k, `MAX_OUTPUT_TOKENS=24000`, `MAP_CONCURRENCY=8`, `REDUCE_CONCURRENCY=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
+Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 128k (`MAX_MODEL_LEN=131072`), батчи 6k, `MAX_OUTPUT_TOKENS=32000`, `DECISION_MAX_TOKENS=16000`, `MAP_CONCURRENCY=8`, `REDUCE_CONCURRENCY=4`, `RECOMMENDATIONS_MAX=25`, `MAP_REC_MAX=2`, `MAX_SPLIT_DEPTH=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
 
 Скрипт сам:
 - проверит/установит Docker и NVIDIA Container Toolkit,
@@ -70,7 +70,7 @@ curl -s http://127.0.0.1:8080/healthz      # {"status":"ok"}
 
 ### Если A100/H100 заняты: вариант на RTX 4090 24 ГБ
 
-Если в immers.cloud нет свободных A100/H100, можно взять RTX 4090 24 ГБ (например, `rtx4090-1.16.96.160`: 16 vCPU, 96 ГБ RAM, 160 ГБ диск, 1×RTX 4090 — ~101 ₽/час). Модель тогда используется в 4-битной AWQ-версии (`cyankiwi/Qwen3-30B-A3B-Instruct-2507-AWQ-4bit`, ~18 ГБ) с контекстом 32k, лимитом ответа 16 тыс. токенов, батчами по 6 тыс. токенов, `GPU_MEM_UTIL=0.95`, FP8 KV-кэшем (`KV_CACHE_DTYPE=fp8`) и параллельной обработкой батчей (`MAP_CONCURRENCY=4`) — это уже настроено в `.env.rtx4090.example`.
+Если в immers.cloud нет свободных A100/H100, можно взять RTX 4090 24 ГБ (например, `rtx4090-1.16.96.160`: 16 vCPU, 96 ГБ RAM, 160 ГБ диск, 1×RTX 4090 — ~101 ₽/час). Модель тогда используется в 4-битной AWQ-версии (`cyankiwi/Qwen3-30B-A3B-Instruct-2507-AWQ-4bit`, ~18 ГБ) с контекстом 32k, лимитом ответа 16 тыс. токенов, батчами по 6 тыс. токенов, `GPU_MEM_UTIL=0.95`, FP8 KV-кэшем (`KV_CACHE_DTYPE=fp8`), `RECOMMENDATIONS_MAX=25`, `MAP_REC_MAX=2`, `MAX_SPLIT_DEPTH=4` и параллельной обработкой батчей (`MAP_CONCURRENCY=4`) — это уже настроено в `.env.rtx4090.example`.
 
 Запуск на сервере:
 

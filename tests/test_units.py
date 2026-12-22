@@ -464,3 +464,119 @@ def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):
     # все отклонены
     with pytest.raises(UploadError):
         ingest_uploads([{"filename": "x.txt", "data": b"", "too_large": False}], tmp_path / "job2", s)
+
+
+def test_themes_consolidation_and_fallback():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.parser import FILES, Package, Table
+    from app.themes import consolidate_themes
+
+    themes = [f"Тема номер {i}" for i in range(1, 16)]
+    qa_rows = [[f"P{i:03d}", t, f"Вопрос {i}?", "Ответ.", "call.txt"] for i, t in enumerate(themes, 1)]
+    pkg = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), qa_rows),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), []),
+    }, warnings=[])
+
+    class ThemeLLM(FakeLLM):
+        def __init__(self, bad_map=False):
+            super().__init__()
+            self.bad_map = bad_map
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            system, user = messages[0]["content"], messages[-1]["content"]
+            if "Сгруппируй исходные темы" in system:
+                out = {"themes": [f"Канон {i}" for i in range(1, 7)]}
+            elif self.bad_map:
+                out = {"theme_map": {}}
+            else:
+                canon_part, raw_part = user.split("ИСХОДНЫЕ ТЕМЫ (сопоставь все):")
+                canon = [ln[2:].strip() for ln in canon_part.splitlines() if ln.startswith("- ")]
+                raw = [ln[2:].strip() for ln in raw_part.splitlines() if ln.startswith("- ")]
+                out = {"theme_map": {t: canon[i % len(canon)] for i, t in enumerate(raw)}}
+            return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(max_model_len=16384, max_output_tokens=6000, decision_max_tokens=4000, reduce_concurrency=2)
+    fake = ThemeLLM()
+    new_pkg, info = consolidate_themes(fake, s, pkg)
+    assert len(new_pkg.tables["qa"].rows) == 15
+    assert {r[1] for r in new_pkg.tables["qa"].rows} == {f"Канон {i}" for i in range(1, 7)}
+    assert info and "15 → 6" in info and "детерминированной" not in info
+
+    new_pkg2, info2 = consolidate_themes(ThemeLLM(bad_map=True), s, pkg)
+    got = {r[1] for r in new_pkg2.tables["qa"].rows}
+    assert got <= {f"Канон {i}" for i in range(1, 7)} and got
+    assert info2 and "детерминированной" in info2
+
+
+def test_recommendations_hierarchical_consolidation():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.parser import FILES, Package, Table
+    from app.recommendations import consolidate_recommendations
+
+    recs = [
+        [f"R{i:03d}", "Тема А" if i % 2 else "Тема Б", f"Действие номер {i} сделать полезное", "Длинное обоснование " * 4, str(i % 3 + 1)]
+        for i in range(1, 251)
+    ]
+    pkg = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), recs),
+    })
+
+    class HierLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            system, user = messages[0]["content"], messages[-1]["content"]
+            self.calls.append((stage, user))
+            if "уникальных кандидатов" in system:
+                first = user.split("ЧЕРНОВЫЕ РЕКОМЕНДАЦИИ (ID; тема; действие; обоснование; приоритет):\n")[1].splitlines()[0]
+                action = "Свести " + first.split(";")[2]
+                out = {"recommendations": [
+                    {"тема": "Тема А", "действие": action, "обоснование": "причина", "приоритет": "1"},
+                    {"тема": "Тема Б", "действие": action + " 2", "обоснование": "причина", "приоритет": "2"},
+                ]}
+            else:
+                out = {"recommendations": [
+                    {"тема": "Тема А", "действие": "Итоговое действие 1", "обоснование": "причина", "приоритет": "1"},
+                    {"тема": "Тема Б", "действие": "Итоговое действие 2", "обоснование": "причина", "приоритет": "2"},
+                ]}
+            return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(recommendations_max=25, recommendations_group_size=40, reduce_concurrency=2,
+                 max_model_len=8192, max_output_tokens=6000, decision_max_tokens=4000, repair_attempts=0)
+    fake = HierLLM()
+    new_pkg, info = consolidate_recommendations(fake, s, pkg, "итоговый промпт", group_prompt="сведи в не более {max_items} уникальных кандидатов")
+    rows = new_pkg.tables["recommendations"].rows
+    assert len(rows) == 2
+    assert info and "250 → 2" in info and "иерархически" in info
+    assert len(fake.calls) >= 2
+
+
+def test_limit_batch_recommendations_keeps_priority():
+    from app.parser import FILES, Package, Table
+    from app.recommendations import limit_batch_recommendations
+
+    recs = [
+        ["R01", "Тема", "Действие 1", "причина", "3"],
+        ["R02", "Тема", "Действие 2", "причина", "1"],
+        ["R03", "Тема", "Действие 3", "причина", "2"],
+        ["R04", "Тема", "Действие 4", "причина", "1"],
+    ]
+    pkg = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), recs),
+    })
+    out = limit_batch_recommendations(pkg, 2)
+    rows = out.tables["recommendations"].rows
+    assert [r[0] for r in rows] == ["R01", "R02"]
+    assert {r[2] for r in rows} == {"Действие 2", "Действие 4"}
+

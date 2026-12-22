@@ -38,6 +38,11 @@ def load_recommendations_prompt(settings: Settings) -> str:
     return load_prompt(settings, "consolidate_recommendations_prompt.txt")
 
 
+def load_recommendations_group_prompt(settings: Settings) -> str:
+    """Загружает промпт частичного (иерархического) сведения рекомендаций на больших корпусах."""
+    return load_prompt(settings, "consolidate_recommendations_group_prompt.txt")
+
+
 def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
     """Формирует пользовательское сообщение с частью корпуса для map-вызова."""
     return (

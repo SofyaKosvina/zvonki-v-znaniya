@@ -318,7 +318,7 @@ class DecisionReducer:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         last_err: DecisionParseError | None = None
         for attempt in range(self.s.repair_attempts + 1):
-            res = self.llm.chat(messages, max_tokens=min(max_tokens, 4000), stage="reduce")
+            res = self.llm.chat(messages, max_tokens=min(max_tokens, 8000), stage="reduce")
             try:
                 obj = _extract_json_object(res.text)
                 themes_raw = obj.get("themes", [])

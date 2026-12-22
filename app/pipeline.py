@@ -17,14 +17,16 @@ from .llm import ContextOverflowError, LLMClient, LLMTransportError, OutputTrunc
 from .parser import Package, PackageParseError, concat_packages
 from .prompts import (
     build_corpus_message,
+    load_recommendations_group_prompt,
     load_recommendations_prompt,
     load_reduce_decisions_prompt,
     load_reduce_prompt,
     load_system_prompt,
 )
-from .recommendations import consolidate_recommendations
+from .recommendations import consolidate_recommendations, limit_batch_recommendations
 from .reduce import Reducer
 from .reduce_decisions import DecisionReducer
+from .themes import consolidate_themes
 from .uploads import Document
 
 
@@ -108,6 +110,7 @@ def _process_map_item(llm: LLMClient, item: dict, system_prompt: str, n_initial:
         pkg, warns = generate_package(
             llm, system_prompt, user_msg, stage="map", settings=settings, max_tokens=max_tokens
         )
+        pkg = limit_batch_recommendations(pkg, settings.map_rec_max)
         return {"kind": "ok", "item": item, "user_msg": user_msg, "pkg": pkg, "warnings": warns}
     except (ContextOverflowError, OutputTruncatedError) as e:
         children = _split_queue_item(item, llm, settings)
@@ -332,13 +335,26 @@ def _run(job_id: str) -> dict:
             merged = packages[0]
             _update_progress(job_id, 92, last_progress)
 
-        # сведение рекомендаций: один компактный вызов, если черновиков из батчей больше лимита
+        # финальное сведение тем по итоговым таблицам: 6–12 канонических тем даже после fallback'ов reduce
+        try:
+            merged, theme_info = consolidate_themes(llm, settings, merged)
+            if theme_info:
+                with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
+                    lf.write(f"{theme_info}\n")
+        except Exception as e:
+            with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
+                lf.write(f"themes consolidation skipped: {e}\n")
+
+        # сведение рекомендаций: один компактный вызов или иерархически частями, если черновиков больше лимита
         rec_table = merged.tables.get("recommendations")
         recommendations_before = len(rec_table.rows) if rec_table else 0
         if recommendations_before > settings.recommendations_max:
             try:
                 rec_prompt = load_recommendations_prompt(settings)
-                merged, rec_info = consolidate_recommendations(llm, settings, merged, rec_prompt)
+                rec_group_prompt = load_recommendations_group_prompt(settings)
+                merged, rec_info = consolidate_recommendations(
+                    llm, settings, merged, rec_prompt, group_prompt=rec_group_prompt
+                )
                 if rec_info:
                     with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
                         lf.write(f"{rec_info}\n")
