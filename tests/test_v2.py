@@ -87,6 +87,11 @@ def test_v2_dedupe_and_citations():
     assert "цитата_вопроса не найдена" in bad_row[7]
     assert any("цитата вопроса не найдена" in w for w in cwarns)
 
+    pkg4, cwarns4, cstats4 = validate_citations(pkg2, docs, drop_unverified=True)
+    assert cstats4["dropped"] == 1 and cstats4["kept"] == 1
+    assert all(not r[4].startswith("b.txt") for r in pkg4.tables["qa"].rows)
+    assert any("удалено строк с неподтверждёнными цитатами" in w for w in cwarns4)
+
 
 def test_v2_contradictions_judge_and_numbers():
     from app.v2_contradictions import find_contradictions_v2

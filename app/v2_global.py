@@ -196,7 +196,7 @@ def validate_citations(
         if not a_ok:
             bad_a += 1
             r[7] = _merge_notes(r[7], "уверенность=0.8; флаги: цитата_ответа не найдена в источнике")
-        if drop_unverified and not a_ok:
+        if drop_unverified and (not q_ok or not a_ok):
             dropped += 1
             continue
         kept.append(r)
@@ -208,7 +208,7 @@ def validate_citations(
     if bad_a:
         warnings.append(f"вопрос-ответ.csv: цитата ответа не найдена в источнике: {bad_a} строк")
     if dropped:
-        warnings.append(f"вопрос-ответ.csv: удалено строк с неподтверждённой цитатой ответа: {dropped}")
+        warnings.append(f"вопрос-ответ.csv: удалено строк с неподтверждёнными цитатами: {dropped}")
     tables = dict(pkg.tables)
     tables["qa"] = Table(list(FILES["qa"][1]), kept)
     return Package(tables=tables, warnings=list(pkg.warnings) + warnings), warnings, {
