@@ -51,7 +51,7 @@ class LLMClient:
         self._token_cache: dict[str, int] = {}
         self._http = httpx.Client(
             timeout=httpx.Timeout(connect=10.0, read=settings.llm_timeout_s, write=60.0, pool=10.0),
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
+            limits=httpx.Limits(max_connections=max(8, settings.map_concurrency + 2), max_keepalive_connections=4),
         )
 
     # ---------- токены ----------

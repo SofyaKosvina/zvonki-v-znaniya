@@ -5,6 +5,7 @@ import json
 import time
 import traceback
 from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from . import db, metrics
@@ -72,6 +73,59 @@ def _update_progress(job_id: str, value: int, last: list[int]) -> None:
         db.update_job(job_id, progress=v)
 
 
+def _split_queue_item(item: dict, llm: LLMClient, settings) -> list[dict] | None:
+    """Делит элемент очереди map пополам; возвращает двух потомков или None, если деление невозможно."""
+    if item["depth"] >= settings.max_split_depth:
+        return None
+    left, right = _split_item_text(item["text"], llm.count_tokens)
+    if not left.strip() or not right.strip():
+        return None
+    lt = llm.count_tokens(left)
+    rt = llm.count_tokens(right)
+    base = item["ckpt"]
+    return [
+        {"ckpt": base + "a", "part_i": item["part_i"], "text": left, "tokens": lt, "depth": item["depth"] + 1},
+        {"ckpt": base + "b", "part_i": item["part_i"], "text": right, "tokens": rt, "depth": item["depth"] + 1},
+    ]
+
+
+def _process_map_item(llm: LLMClient, item: dict, system_prompt: str, n_initial: int, settings) -> dict:
+    """Обрабатывает один батч map в потоке пула: без общих изменяемых структур, только вызов модели и разбор ответа."""
+    user_msg = build_corpus_message(item["part_i"], n_initial, item["text"])
+    input_tokens = llm.count_tokens(system_prompt) + llm.count_tokens(user_msg) + 32
+    max_tokens = min(settings.max_output_tokens, settings.max_model_len - input_tokens - 256)
+    try:
+        if max_tokens < 1024:
+            raise ContextOverflowError("недостаточно места в контексте для ответа")
+        pkg, warns = generate_package(
+            llm, system_prompt, user_msg, stage="map", settings=settings, max_tokens=max_tokens
+        )
+        return {"kind": "ok", "item": item, "user_msg": user_msg, "pkg": pkg, "warnings": warns}
+    except (ContextOverflowError, OutputTruncatedError) as e:
+        children = _split_queue_item(item, llm, settings)
+        if children:
+            return {"kind": "split", "item": item, "reason": type(e).__name__, "children": children}
+        return {"kind": "failed", "item": item, "note": f"{item['ckpt']}: {type(e).__name__}"}
+    except PackageParseError as e:
+        children = _split_queue_item(item, llm, settings)
+        if children:
+            return {
+                "kind": "split",
+                "item": item,
+                "reason": "parse_error",
+                "children": children,
+                "parse_errors": e.errors[:5],
+            }
+        return {
+            "kind": "failed",
+            "item": item,
+            "note": f"{item['ckpt']}: ошибка формата ответа",
+            "parse_errors": e.errors[:5],
+        }
+    except LLMTransportError as e:
+        return {"kind": "transport", "item": item, "error": str(e)}
+
+
 def _run(job_id: str) -> dict:
     """Основной сценарий: читает загруженные документы, строит батчи, выполняет map с чекпоинтами/повторами/делением, при необходимости reduce, финализирует и пишет результат + метрики."""
     t_start = time.time()
@@ -102,7 +156,7 @@ def _run(job_id: str) -> dict:
             1 for b in batches for (label, _base, _t) in b.fragments if "фрагмент" in label
         )
 
-        packages: list[Package] = []
+        results: list[tuple[int, Package]] = []
         warnings_all: list[str] = []
         processed_tokens = 0
         attempted_tokens = 0
@@ -122,108 +176,110 @@ def _run(job_id: str) -> dict:
         )
         batches_dir = jdir / "batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
+        log_path = jdir / "logs.txt"
 
-        while queue:
-            if time.time() - t_start > settings.max_job_seconds:
-                raise PipelineError("превышено максимальное время обработки задания")
-            item = queue.popleft()
-            ckpt_dir = batches_dir / item["ckpt"]
-            parsed_path = ckpt_dir / "parsed.json"
-            if parsed_path.exists():
-                try:
-                    saved = json.loads(parsed_path.read_text(encoding="utf-8"))
-                    pkg = Package.from_dict(saved["package"])
-                    packages.append(pkg)
-                    warnings_all.extend(saved.get("warnings", []))
-                    processed_tokens += int(saved.get("tokens", item["tokens"]))
-                    attempted_tokens += item["tokens"]
-                    _update_progress(job_id, 70 * attempted_tokens / max(1, total_tokens), last_progress)
-                    continue
-                except Exception:
-                    pass  # битый чекпоинт — пересчитаем
+        def log_line(text: str) -> None:
+            """Дописывает строку в logs.txt задания."""
+            with log_path.open("a", encoding="utf-8") as lf:
+                lf.write(f"[{time.strftime('%H:%M:%S')}] {text}\n")
 
-            if map_transport_failed:
-                failed_batches += 1
-                attempted_tokens += item["tokens"]
-                continue
-
-            user_msg = build_corpus_message(item["part_i"], n_initial, item["text"])
-            input_tokens = llm.count_tokens(system_prompt) + llm.count_tokens(user_msg) + 32
-            max_tokens = min(settings.max_output_tokens, settings.max_model_len - input_tokens - 256)
-
-            def do_split(reason: str):
-                """Пытается разделить текущий батч пополам и поставить половины в начало очереди; False, если глубина деления исчерпана."""
-                if item["depth"] >= settings.max_split_depth:
-                    return False
-                left, right = _split_item_text(item["text"], llm.count_tokens)
-                if not left.strip() or not right.strip():
-                    return False
-                lt = llm.count_tokens(left)
-                rt = llm.count_tokens(right)
-                base = item["ckpt"]
-                queue.appendleft({"ckpt": base + "b", "part_i": item["part_i"], "text": right, "tokens": rt, "depth": item["depth"] + 1})
-                queue.appendleft({"ckpt": base + "a", "part_i": item["part_i"], "text": left, "tokens": lt, "depth": item["depth"] + 1})
-                metrics.BATCHES_TOTAL.labels(stage="map", status="split").inc()
-                (ckpt_dir.parent.parent / "logs.txt").open("a", encoding="utf-8").write(
-                    f"[{time.strftime('%H:%M:%S')}] {item['ckpt']} split ({reason})\n"
-                )
-                return True
-
-            try:
-                if max_tokens < 1024:
-                    raise ContextOverflowError("недостаточно места в контексте для ответа")
-                pkg, warns = generate_package(
-                    llm, system_prompt, user_msg, stage="map", settings=settings, max_tokens=max_tokens
-                )
-            except (ContextOverflowError, OutputTruncatedError) as e:
-                if do_split(type(e).__name__):
-                    continue
-                failed_batches += 1
-                attempted_tokens += item["tokens"]
-                failed_notes.append(f"{item['ckpt']}: {type(e).__name__}")
-                metrics.BATCHES_TOTAL.labels(stage="map", status="failed").inc()
-                _update_progress(job_id, 70 * attempted_tokens / max(1, total_tokens), last_progress)
-                continue
-            except PackageParseError as e:
-                if do_split("parse_error"):
-                    continue
-                failed_batches += 1
-                attempted_tokens += item["tokens"]
-                failed_notes.append(f"{item['ckpt']}: ошибка формата ответа")
-                metrics.BATCHES_TOTAL.labels(stage="map", status="failed").inc()
-                _update_progress(job_id, 70 * attempted_tokens / max(1, total_tokens), last_progress)
-                (jdir / "logs.txt").open("a", encoding="utf-8").write(
-                    f"[{time.strftime('%H:%M:%S')}] {item['ckpt']} parse error: {e.errors[:5]}\n"
-                )
-                continue
-            except LLMTransportError as e:
-                map_transport_failed = True
-                failed_batches += 1
-                failed_notes.append("сервер модели недоступен")
-                metrics.BATCHES_TOTAL.labels(stage="map", status="failed").inc()
-                # оставшиеся в очереди тоже считаем необработанными
-                failed_batches += len(queue)
-                attempted_tokens = total_tokens
-                (jdir / "logs.txt").open("a", encoding="utf-8").write(
-                    f"[{time.strftime('%H:%M:%S')}] transport error: {e}\n"
-                )
-                _update_progress(job_id, 70, last_progress)
-                break
-
-            # успех
-            ckpt_dir.mkdir(parents=True, exist_ok=True)
-            (ckpt_dir / "raw.txt").write_text(user_msg, encoding="utf-8")
-            (ckpt_dir / "parsed.json").write_text(
-                json.dumps({"package": pkg.to_dict(), "tokens": item["tokens"], "warnings": warns}, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            packages.append(pkg)
-            warnings_all.extend(warns)
-            processed_tokens += item["tokens"]
-            attempted_tokens += item["tokens"]
-            metrics.BATCHES_TOTAL.labels(stage="map", status="ok").inc()
+        def record_progress(tokens: int) -> None:
+            """Учитывает обработанные/попыточные токены и обновляет прогресс map (0..70%)."""
+            nonlocal processed_tokens, attempted_tokens
+            processed_tokens += tokens
+            attempted_tokens = min(total_tokens, attempted_tokens + tokens)
             _update_progress(job_id, 70 * attempted_tokens / max(1, total_tokens), last_progress)
 
+        def mark_failed(item: dict, note: str | None = None, parse_errors: list[str] | None = None) -> None:
+            """Фиксирует неуспешный батч map: счётчики, заметку, метрику и прогресс."""
+            nonlocal failed_batches, attempted_tokens
+            failed_batches += 1
+            if note:
+                failed_notes.append(note)
+            metrics.BATCHES_TOTAL.labels(stage="map", status="failed").inc()
+            if parse_errors:
+                log_line(f"{item['ckpt']} parse error: {parse_errors}")
+            attempted_tokens = min(total_tokens, attempted_tokens + item["tokens"])
+            _update_progress(job_id, 70 * attempted_tokens / max(1, total_tokens), last_progress)
+
+        concurrency = max(1, int(settings.map_concurrency))
+        next_seq = 0
+        with ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="map") as pool:
+            pending: dict[Future, tuple[int, dict]] = {}
+
+            def submit_next() -> None:
+                """Заполняет свободные слоты пула батчами из очереди (чекпоинты учитываются без вызова модели)."""
+                nonlocal next_seq
+                while queue and len(pending) < concurrency and not map_transport_failed:
+                    item = queue.popleft()
+                    parsed_path = batches_dir / item["ckpt"] / "parsed.json"
+                    if parsed_path.exists():
+                        try:
+                            saved = json.loads(parsed_path.read_text(encoding="utf-8"))
+                            pkg = Package.from_dict(saved["package"])
+                            results.append((next_seq, pkg))
+                            next_seq += 1
+                            warnings_all.extend(saved.get("warnings", []))
+                            # чекпоинт: токены уже обработаны ранее, модель не вызываем
+                            record_progress(int(saved.get("tokens", item["tokens"])))
+                            continue
+                        except Exception:
+                            pass  # битый чекпоинт — пересчитаем
+                    seq = next_seq
+                    next_seq += 1
+                    fut = pool.submit(_process_map_item, llm, item, system_prompt, n_initial, settings)
+                    pending[fut] = (seq, item)
+
+            while pending or queue:
+                if time.time() - t_start > settings.max_job_seconds:
+                    raise PipelineError("превышено максимальное время обработки задания")
+                submit_next()
+                if not pending:
+                    break
+                done, _ = wait(list(pending.keys()), timeout=1.0, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    seq, item = pending.pop(fut)
+                    out = fut.result()
+                    kind = out["kind"]
+                    if kind == "ok":
+                        pkg, warns, user_msg = out["pkg"], out["warnings"], out["user_msg"]
+                        ckpt_dir = batches_dir / item["ckpt"]
+                        ckpt_dir.mkdir(parents=True, exist_ok=True)
+                        (ckpt_dir / "raw.txt").write_text(user_msg, encoding="utf-8")
+                        (ckpt_dir / "parsed.json").write_text(
+                            json.dumps(
+                                {"package": pkg.to_dict(), "tokens": item["tokens"], "warnings": warns},
+                                ensure_ascii=False,
+                            ),
+                            encoding="utf-8",
+                        )
+                        results.append((seq, pkg))
+                        warnings_all.extend(warns)
+                        metrics.BATCHES_TOTAL.labels(stage="map", status="ok").inc()
+                        record_progress(item["tokens"])
+                    elif kind == "split":
+                        if map_transport_failed:
+                            mark_failed(item, f"{item['ckpt']}: {out['reason']}")
+                        else:
+                            metrics.BATCHES_TOTAL.labels(stage="map", status="split").inc()
+                            log_line(f"{item['ckpt']} split ({out['reason']})")
+                            if out.get("parse_errors"):
+                                log_line(f"{item['ckpt']} parse error: {out['parse_errors']}")
+                            for child in reversed(out["children"]):
+                                queue.appendleft(child)
+                    elif kind == "failed":
+                        mark_failed(item, out.get("note"), out.get("parse_errors"))
+                    elif kind == "transport":
+                        failed_notes.append("сервер модели недоступен")
+                        metrics.BATCHES_TOTAL.labels(stage="map", status="failed").inc()
+                        log_line(f"transport error: {out['error']}")
+                        failed_batches += 1 + len(queue)
+                        queue.clear()
+                        map_transport_failed = True
+                        attempted_tokens = total_tokens
+                        _update_progress(job_id, 70, last_progress)
+
+        packages: list[Package] = [pkg for _seq, pkg in sorted(results, key=lambda x: x[0])]
         if not packages:
             raise PipelineError("ни один батч не удалось обработать")
 

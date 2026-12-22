@@ -104,6 +104,44 @@ def test_local_reduce_fallback_keeps_result(env, monkeypatch):
     assert "часть склейки выполнена без LLM" in summary
 
 
+def test_map_runs_batches_in_parallel(env, monkeypatch):
+    import threading
+    import time
+
+    class SlowLLM(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self._lock = threading.Lock()
+            self.active = 0
+            self.max_active = 0
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            if stage == "map":
+                with self._lock:
+                    self.active += 1
+                    self.max_active = max(self.max_active, self.active)
+                time.sleep(0.15)
+                try:
+                    return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+                finally:
+                    with self._lock:
+                        self.active -= 1
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+
+    fake = SlowLLM()
+    monkeypatch.setattr(pipeline, "LLMClient", lambda s: fake)
+    monkeypatch.setattr(settings, "batch_doc_tokens", 120)
+    monkeypatch.setattr(settings, "map_concurrency", 3)
+    docs = [(f"call_{i}.txt", ("Клиент: Вопрос про оплату и тарифы. Оператор: Ответ про оплату. " * 8).encode()) for i in range(4)]
+    job_id = make_job(fake, docs)
+    stats = pipeline._run(job_id)
+    assert stats["pairs"] >= 1
+    assert stats["batches_total"] >= 2
+    assert sum(1 for st, _ in fake.calls if st == "map") >= 2
+    assert fake.max_active >= 2
+    assert stats["batches_failed"] == 0
+
+
 def test_partial_result_on_transport_error(env, monkeypatch):
     fake = FakeLLM(fail_keyword="bad.txt")
     monkeypatch.setattr(pipeline, "LLMClient", lambda s: fake)
