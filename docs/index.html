@@ -44,6 +44,9 @@
   .btn-primary:hover{background:var(--accent2)}
   .btn-ghost{background:#fff;color:var(--text);border:1px solid var(--line)}
   .btn-ghost:hover{border-color:#c9cdd9}
+  .btn-icon{width:38px;height:38px;padding:0;display:grid;place-items:center;border-radius:10px;flex:0 0 auto;color:#4b5063}
+  .btn-icon:hover{border-color:var(--accent);color:var(--accent);background:#f5f5ff}
+  .btn-icon svg{width:19px;height:19px;display:block}
   .hidden{display:none!important}
   /* progress */
   .progress-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
@@ -67,6 +70,7 @@
   .saved{animation:fadeUp .35s ease both}
   /* result */
   .res-head{display:flex;align-items:center;gap:12px}
+  .res-head .res-again{margin-left:auto}
   .badge{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:19px;flex:0 0 auto}
   .badge.g{background:var(--green-bg);color:var(--green)}
   .badge.r{background:var(--red-bg);color:var(--red)}
@@ -192,6 +196,9 @@
       <div>
         <div class="res-title" id="doneTitle">Готово</div>
       </div>
+      <button class="btn btn-ghost btn-icon res-again" id="againBtn" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+      </button>
     </div>
     <div id="doneWarn" class="warn-box hidden">Обработано 78% расшифровок — подробности в резюме.</div>
     <div class="result-actions">
@@ -399,6 +406,11 @@
   sel.addEventListener('change', function(){ show(sel.value); });
   document.getElementById('runBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
   document.getElementById('retryBtn').addEventListener('click', function(){ sel.value = 'progress'; show('progress'); });
+  document.getElementById('againBtn').addEventListener('click', function(){
+    sel.value = 'upload';
+    show('upload');
+    document.querySelector('.wrap').scrollTop = 0;
+  });
   document.querySelectorAll('.file .x').forEach(function(b){ b.addEventListener('click', function(){ b.parentElement.remove(); }); });
   show('upload');
 })();
