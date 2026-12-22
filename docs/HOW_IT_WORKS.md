@@ -16,6 +16,10 @@
 - **vLLM** — отдельный контейнер с OpenAI-совместимым API на порту 8000; внутри работает Qwen3-30B-A3B-Instruct-2507 на GPU A100.
 - **Мониторинг** (профиль `monitoring` в docker-compose) — Prometheus, Grafana, Pushgateway, DCGM Exporter, node_exporter.
 
+## 2a. Особенности режима V2 (ветка `v2`)
+
+При `PIPELINE_MODE=v2` шаги 3–5 устроены иначе: map-этап (`app/pipeline_v2.py`, `app/v2_extract.py`) просит модель вернуть только JSON-пары и проверяет ответ по схеме; CSV-ремонт и reduce-переписывание не используются. После map выполняются глобальные шаги: дедупликация и проверка цитат (`app/v2_global.py`), сведение тем (`app/themes.py`), поиск кандидатов в противоречия локальными эмбеддингами + LLM-судья (`app/embeddings.py`, `app/v2_contradictions.py`) и однократная генерация рекомендаций (`app/v2_recommendations.py`). Если какой-то глобальный этап не удался, задание всё равно завершается, в `logs.txt` и резюме появляется предупреждение, а `partial` становится `true`. Старый режим доступен при `PIPELINE_MODE=legacy`.
+
 ## 3. Путь одного задания по шагам
 
 ### Шаг 1. Загрузка и проверка файлов (`app/uploads.py`, `POST /api/jobs`)

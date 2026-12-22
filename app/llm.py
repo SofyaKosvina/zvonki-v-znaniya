@@ -92,7 +92,7 @@ class LLMClient:
         return {"Authorization": f"Bearer {self.s.vllm_api_key}", "Content-Type": "application/json"}
 
     def chat(self, messages: list[dict[str, str]], *, max_tokens: int | None = None,
-             temperature: float | None = None, stage: str = "map") -> ChatResult:
+             temperature: float | None = None, stage: str = "map", json_mode: bool = False) -> ChatResult:
         """Отправляет messages в /chat/completions. Повторяет при сетевых ошибках/5xx/429 (до llm_max_retries), переводит переполнение контекста в ContextOverflowError, обрыв по длине — в OutputTruncatedError. Пишет метрики LLM."""
         payload: dict[str, Any] = {
             "model": self.model,
@@ -102,12 +102,23 @@ class LLMClient:
             "top_p": 0.8,
             "stream": False,
         }
+        if getattr(self.s, "seed", None) is not None:
+            payload["seed"] = int(self.s.seed)
+        has_json_mode = bool(json_mode and getattr(self.s, "json_mode", False))
+        if has_json_mode:
+            payload["response_format"] = {"type": "json_object"}
         attempts = max(1, self.s.llm_max_retries)
         last_err: Exception | None = None
         t0 = time.time()
         for attempt in range(attempts):
             try:
                 r = self._http.post(f"{self.base_url}/chat/completions", json=payload, headers=self._headers())
+                if r.status_code == 400 and "response_format" in payload:
+                    # разные версии vLLM/бэкенда могут не поддерживать response_format — повторяем без него
+                    low = r.text.lower()
+                    if any(k in low for k in ("response_format", "guided", "json")) and "context" not in low:
+                        payload.pop("response_format", None)
+                        r = self._http.post(f"{self.base_url}/chat/completions", json=payload, headers=self._headers())
             except (httpx.TimeoutException, httpx.TransportError) as e:
                 last_err = e
                 metrics.LLM_REQUESTS.labels(stage=stage, status="timeout").inc()

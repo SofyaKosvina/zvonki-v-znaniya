@@ -43,6 +43,30 @@ def load_recommendations_group_prompt(settings: Settings) -> str:
     return load_prompt(settings, "consolidate_recommendations_group_prompt.txt")
 
 
+def load_v2_extract_prompt(settings: Settings) -> str:
+    """Загружает промпт V2 map-этапа: извлечение пар в JSON."""
+    return load_prompt(settings, "v2_extract_prompt.txt")
+
+
+def load_v2_contradictions_prompt(settings: Settings) -> str:
+    """Загружает промпт V2 LLM-судьи по кандидатам в противоречия."""
+    return load_prompt(settings, "v2_contradictions_prompt.txt")
+
+
+def load_v2_recommendations_prompt(settings: Settings) -> str:
+    """Загружает промпт V2 финальной генерации рекомендаций."""
+    return load_prompt(settings, "v2_recommendations_prompt.txt")
+
+
+def build_v2_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
+    """Пользовательское сообщение V2 map-этапа с просьбой вернуть JSON-пары."""
+    return (
+        f"ВХОДНЫЕ ДАННЫЕ: часть {part_i} из {part_n}.\n\n"
+        f"{batch_text}\n\n"
+        "Извлеки содержательные пары «вопрос — ответ» строго по инструкции и верни один JSON-объект {\"pairs\": [...]} без текста вокруг."
+    )
+
+
 def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
     """Формирует пользовательское сообщение с частью корпуса для map-вызова."""
     return (
