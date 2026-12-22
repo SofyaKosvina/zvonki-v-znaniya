@@ -6,7 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .config import Settings
-from .llm import LLMClient
+from .llm import LLMClient, OutputTruncatedError
 from .parser import FILES, Package, Table
 
 
@@ -193,13 +193,27 @@ def _call_and_parse(
     cap: int,
 ) -> list[dict]:
     """Вызывает модель, разбирает список рекомендаций и делает ремонтные попытки."""
-    max_tokens = _available_output_tokens(llm, settings, prompt, user, cap)
+    input_tokens = llm.count_tokens(prompt) + llm.count_tokens(user) + 32
+    hard_limit = min(
+        settings.decision_max_tokens,
+        settings.max_output_tokens,
+        settings.max_model_len - input_tokens - 256,
+    )
+    max_tokens = min(hard_limit, cap)
     if max_tokens < 512:
         raise RecommendationConsolidationError("недостаточно контекста для сведения рекомендаций")
     messages = [{"role": "system", "content": prompt}, {"role": "user", "content": user}]
     last_err: RecommendationConsolidationError | None = None
     for attempt in range(settings.repair_attempts + 1):
-        res = llm.chat(messages, max_tokens=max_tokens, stage="reduce")
+        try:
+            res = llm.chat(messages, max_tokens=max_tokens, stage="reduce")
+        except OutputTruncatedError as e:
+            # Модель не уложилась в лимит: если в контексте есть запас — повторяем с большим лимитом ответа
+            bigger = min(hard_limit, max(max_tokens * 2, max_tokens + 2000))
+            if bigger > max_tokens and attempt < settings.repair_attempts:
+                max_tokens = bigger
+                continue
+            raise RecommendationConsolidationError("ответ оборван по лимиту токенов") from e
         try:
             return _parse_and_validate(res.text, canonical, max_count)
         except RecommendationConsolidationError as e:
@@ -222,7 +236,7 @@ def _call_and_parse(
 def _fits_single(llm: LLMClient, settings: Settings, prompt: str, rows: list[list[str]], canonical: list[str]) -> bool:
     """Проверяет, что все рекомендации помещаются в один вызов с достаточным лимитом ответа."""
     user = _build_user(rows, canonical)
-    cap = min(6000, max(2500, settings.recommendations_max * 100))
+    cap = min(settings.decision_max_tokens, 8000)
     return _available_output_tokens(llm, settings, prompt, user, cap) >= 1200
 
 
@@ -240,7 +254,7 @@ def _chunk_rows(
     sys_tokens = llm.count_tokens(system)
     canon_tokens = llm.count_tokens("КАНОНИЧЕСКИЕ ТЕМЫ:\n" + "\n".join(f"- {t}" for t in canonical)) + 200
     # запас на JSON-ответ части (~15 рекомендаций)
-    output_reserve = 3000
+    output_reserve = min(settings.decision_max_tokens, 6000)
     budget = settings.max_model_len - sys_tokens - canon_tokens - output_reserve - 400
     if budget < 1000:
         raise RecommendationConsolidationError("недостаточно контекста для частичного сведения рекомендаций")
@@ -293,7 +307,7 @@ def consolidate_recommendations(
         new_pkg = _replace(work)
         return new_pkg, f"рекомендации сведены: {before} → {len(work)} (убраны точные дубли: {exact_removed})"
 
-    final_cap = min(6000, max(2500, settings.recommendations_max * 100))
+    final_cap = min(settings.decision_max_tokens, 8000)
     group_max = max(1, min(15, settings.recommendations_max))
     group_size = max(5, int(settings.recommendations_group_size))
     gp = group_prompt or prompt
@@ -312,7 +326,9 @@ def consolidate_recommendations(
             def merge_chunk(ch: list[list[str]]) -> list[list[str]]:
                 """Сводит одну часть черновиков в не более group_max кандидатов."""
                 user = _build_user(ch, canonical)
-                parsed = _call_and_parse(llm, settings, gp, user, canonical, group_max, 3000)
+                parsed = _call_and_parse(
+                    llm, settings, gp, user, canonical, group_max, min(settings.decision_max_tokens, 6000)
+                )
                 return _rows_from_parsed(parsed)
 
             new_rows: list[list[str]] = []

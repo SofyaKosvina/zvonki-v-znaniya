@@ -580,3 +580,41 @@ def test_limit_batch_recommendations_keeps_priority():
     assert [r[0] for r in rows] == ["R01", "R02"]
     assert {r[2] for r in rows} == {"Действие 2", "Действие 4"}
 
+
+def test_recommendations_retry_on_truncated_output():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult, OutputTruncatedError
+    from app.parser import FILES, Package, Table
+    from app.recommendations import consolidate_recommendations
+
+    recs = [[f"R{i:02d}", "Тема А", f"Действие {i}", "Обоснование", "1"] for i in range(1, 31)]
+    pkg = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), recs),
+    })
+
+    class TruncThenOk(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self.limits = []
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.limits.append(max_tokens)
+            if len(self.limits) == 1:
+                raise OutputTruncatedError("ответ оборван")
+            out = {"recommendations": [
+                {"тема": "Тема А", "действие": "Итог", "обоснование": "причина", "приоритет": "1"},
+            ]}
+            return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(recommendations_max=25, max_model_len=16384, max_output_tokens=16000,
+                 decision_max_tokens=12000, repair_attempts=2)
+    fake = TruncThenOk()
+    new_pkg, info = consolidate_recommendations(fake, s, pkg, "prompt")
+    assert len(new_pkg.tables["recommendations"].rows) == 1
+    assert len(fake.limits) == 2 and fake.limits[1] > fake.limits[0]
+    assert info and "30 → 1" in info
+
