@@ -15,7 +15,14 @@ from .config import settings
 from .exporter import FinalizeStats, build_summary, dedupe_and_renumber, make_zip, write_results
 from .llm import ContextOverflowError, LLMClient, LLMTransportError, OutputTruncatedError
 from .parser import Package, PackageParseError, concat_packages
-from .prompts import build_corpus_message, load_reduce_decisions_prompt, load_reduce_prompt, load_system_prompt
+from .prompts import (
+    build_corpus_message,
+    load_recommendations_prompt,
+    load_reduce_decisions_prompt,
+    load_reduce_prompt,
+    load_system_prompt,
+)
+from .recommendations import consolidate_recommendations
 from .reduce import Reducer
 from .reduce_decisions import DecisionReducer
 from .uploads import Document
@@ -324,6 +331,20 @@ def _run(job_id: str) -> dict:
         else:
             merged = packages[0]
             _update_progress(job_id, 92, last_progress)
+
+        # сведение рекомендаций: один компактный вызов, если черновиков из батчей больше лимита
+        rec_table = merged.tables.get("recommendations")
+        recommendations_before = len(rec_table.rows) if rec_table else 0
+        if recommendations_before > settings.recommendations_max:
+            try:
+                rec_prompt = load_recommendations_prompt(settings)
+                merged, rec_info = consolidate_recommendations(llm, settings, merged, rec_prompt)
+                if rec_info:
+                    with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
+                        lf.write(f"{rec_info}\n")
+            except Exception as e:
+                with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
+                    lf.write(f"recommendations consolidation skipped: {e}\n")
 
         # модельные ограничения из резюме
         model_limitations = ""

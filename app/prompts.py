@@ -33,6 +33,11 @@ def load_reduce_decisions_prompt(settings: Settings) -> str:
     return load_prompt(settings, "reduce_decisions_prompt.txt")
 
 
+def load_recommendations_prompt(settings: Settings) -> str:
+    """Загружает промпт сведения (дедупликации) рекомендаций после reduce."""
+    return load_prompt(settings, "consolidate_recommendations_prompt.txt")
+
+
 def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
     """Формирует пользовательское сообщение с частью корпуса для map-вызова."""
     return (

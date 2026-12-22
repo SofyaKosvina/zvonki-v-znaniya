@@ -369,6 +369,74 @@ def test_decision_reduce_separate_theme_normalization():
     assert {r[1] for r in merged.tables["qa"].rows} == {"Оплата и платежи"}
 
 
+def test_recommendations_consolidation():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.parser import FILES, Package, Table
+    from app.recommendations import consolidate_recommendations
+
+    recs = [[f"R{i:02d}", "Тема А" if i % 2 else "Тема Б", f"Действие {i}", "Обоснование", str(i % 3 + 1)] for i in range(1, 31)]
+    pkg = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), recs),
+    })
+
+    class RecLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls.append((stage, messages[-1]["content"]))
+            out = {"recommendations": [
+                {"тема": "Тема А", "действие": "Обновить прайс", "обоснование": "Расхождения в ценах", "приоритет": "1"},
+                {"тема": "Тема Б", "действие": "Дополнить инструкцию", "обоснование": "Не хватает данных", "приоритет": "2"},
+            ]}
+            return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(recommendations_max=25, max_output_tokens=6000, max_model_len=16384)
+    fake = RecLLM()
+    new_pkg, info = consolidate_recommendations(fake, s, pkg, "prompt")
+    assert len(pkg.tables["recommendations"].rows) == 30
+    assert len(new_pkg.tables["recommendations"].rows) == 2
+    assert new_pkg.tables["recommendations"].rows[0][1] == "Тема А"
+    assert len(fake.calls) == 1 and "ЧЕРНОВЫЕ РЕКОМЕНДАЦИИ" in fake.calls[0][1]
+    assert info and "30 → 2" in info
+
+
+def test_recommendations_consolidation_skips_small_and_rejects_bad():
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.parser import FILES, Package, Table
+    from app.recommendations import RecommendationConsolidationError, consolidate_recommendations
+
+    s = Settings(recommendations_max=25, max_output_tokens=6000, max_model_len=16384)
+    small = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), [["R01", "Тема", "Действие", "Причина", "1"]]),
+    })
+    fake = FakeLLM()
+    out, info = consolidate_recommendations(fake, s, small, "prompt")
+    assert out is small and info is None and fake.calls == []
+
+    big = Package(tables={
+        "summary": Table(list(FILES["summary"][1]), []),
+        "qa": Table(list(FILES["qa"][1]), []),
+        "contradictions": Table(list(FILES["contradictions"][1]), []),
+        "recommendations": Table(list(FILES["recommendations"][1]), [
+            [f"R{i:02d}", "Тема", f"Действие {i}", "Причина", "1"] for i in range(1, 31)
+        ]),
+    })
+
+    class BadLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            return ChatResult(text="не JSON", prompt_tokens=1, completion_tokens=1)
+
+    with pytest.raises(RecommendationConsolidationError):
+        consolidate_recommendations(BadLLM(), s, big, "prompt")
+
+
 def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):
     from app.config import Settings
     s = Settings()
