@@ -311,6 +311,64 @@ def test_decision_reduce_builds_cross_batch_contradiction():
     assert row[8] == "фактическое"
 
 
+def test_decision_reduce_rejects_false_duplicates():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.reduce_decisions import DecisionReducer
+
+    p1 = parse_package(sample_pkg_text(theme="Тарифы", q="Сколько номеров в базовом тарифе?", a="До 5 номеров."))
+    p2 = parse_package(sample_pkg_text(theme="Тарифы", q="Сколько номеров в расширенном тарифе?", a="До 15 номеров."))
+
+    class DupLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls.append((stage, messages[-1]["content"]))
+            dec = {
+                "themes": ["Т1", "Т2", "Т3", "Т4", "Т5", "Тарифы"],
+                "theme_map": {"Тарифы": "Тарифы"},
+                "duplicates": [["P001", "P002"]],
+                "contradictions": [],
+            }
+            return ChatResult(text=json.dumps(dec, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(reduce_mode="decisions", reduce_concurrency=1, max_output_tokens=6000, max_model_len=16384)
+    merged = DecisionReducer(DupLLM(), s, "prompt").merge([p1, p2])
+    assert len(merged.tables["qa"].rows) == 2  # разные тарифы — не дубли
+
+
+def test_decision_reduce_separate_theme_normalization():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.reduce_decisions import DecisionReducer
+
+    p1 = parse_package(sample_pkg_text(theme="Оплата", q="Как пополнить счёт?", a="В личном кабинете."))
+    p2 = parse_package(sample_pkg_text(theme="Платежи", q="Как пополнить лицевой счёт?", a="Через личный кабинет."))
+
+    class ThemeLLM(FakeLLM):
+        def __init__(self):
+            super().__init__()
+            self.theme_calls = 0
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls.append((stage, messages[-1]["content"]))
+            if "Исходные темы" in messages[-1]["content"]:
+                self.theme_calls += 1
+                out = {
+                    "themes": ["Оплата и платежи", "Тарифы", "Доставка", "Поддержка", "Документы", "Оборудование"],
+                    "theme_map": {"Оплата": "Оплата и платежи", "Платежи": "Оплата и платежи"},
+                }
+            else:
+                out = {"duplicates": [], "contradictions": []}
+            return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(reduce_mode="decisions", reduce_concurrency=1, max_output_tokens=6000, max_model_len=16384)
+    fake = ThemeLLM()
+    merged = DecisionReducer(fake, s, "prompt").merge([p1, p2])
+    assert fake.theme_calls >= 1
+    assert {r[1] for r in merged.tables["qa"].rows} == {"Оплата и платежи"}
+
+
 def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):
     from app.config import Settings
     s = Settings()

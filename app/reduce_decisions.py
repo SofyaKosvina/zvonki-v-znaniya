@@ -4,8 +4,10 @@ from __future__ import annotations
 import json
 import re
 import threading
+from difflib import SequenceMatcher
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from .config import Settings
@@ -124,6 +126,30 @@ def _norm(s: str) -> str:
     return " ".join(str(s or "").replace("\ufeff", "").split()).casefold()
 
 
+def _norm_text(s: str) -> str:
+    """Нормализует текст для консервативной проверки дублей: регистр, пунктуация, пробелы."""
+    t = str(s or "").casefold().replace("ё", "е")
+    t = re.sub(r"[^\w\s]", " ", t)
+    return " ".join(t.split())
+
+
+def _similar_text(a: str, b: str, min_ratio: float = 0.8) -> bool:
+    """Проверка близости формулировок по нормализованному тексту (порог схожести)."""
+    x, y = _norm_text(a), _norm_text(b)
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    if x in y or y in x:
+        return True
+    return SequenceMatcher(None, x, y).ratio() >= min_ratio
+
+
+def _numbers(s: str) -> set[str]:
+    """Множество чисел в тексте (для отсева дублей с разными числовыми фактами)."""
+    return set(re.findall(r"\d+(?:[.,]\d+)?", str(s or "")))
+
+
 class DecisionReducer:
     """Склейка пакетов батчей в режиме «только решений»: строки QA и рекомендаций не переписываются моделью."""
     def __init__(
@@ -132,15 +158,33 @@ class DecisionReducer:
         settings: Settings,
         prompt: str,
         on_progress: Callable[[float], None] | None = None,
+        debug_dir: Path | None = None,
     ):
         """Сохраняет клиент LLM, настройки, промпт решений и callback прогресса."""
         self.llm = llm
         self.s = settings
         self.prompt = prompt
         self.on_progress = on_progress
+        self.debug_dir = Path(debug_dir) if debug_dir else None
         self.fallback_groups = 0
         self.fallback_warnings: list[str] = []
         self._lock = threading.Lock()
+        self._debug_seq = 0
+
+    def _save_debug(self, kind: str, payload: dict) -> None:
+        """Сохраняет решения reduce в каталог задания для отладки и разбора качества."""
+        if not self.debug_dir:
+            return
+        try:
+            with self._lock:
+                self._debug_seq += 1
+                seq = self._debug_seq
+            self.debug_dir.mkdir(parents=True, exist_ok=True)
+            (self.debug_dir / f"{kind}_{seq:03d}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+        except Exception:
+            pass
 
     def _fallback(self, pkgs: list[Package], reason: str) -> Package:
         """Локальный запасной вариант: склеивает пакеты без LLM и запоминает причину."""
@@ -225,7 +269,9 @@ class DecisionReducer:
         for attempt in range(self.s.repair_attempts + 1):
             res = self.llm.chat(messages, max_tokens=max_tokens, stage="reduce")
             try:
-                return parse_decisions(res.text)
+                dec = parse_decisions(res.text)
+                self._save_debug("decisions", {"raw": res.text[:20000]})
+                return dec
             except DecisionParseError as e:
                 last_err = e
                 if attempt < self.s.repair_attempts:
@@ -241,6 +287,76 @@ class DecisionReducer:
                     continue
                 raise
         raise last_err or DecisionParseError("не удалось разобрать решения reduce")
+
+    def _theme_errors(self, raw_themes: list[str], dec: Decision) -> list[str]:
+        """Проверяет полноту и корректность карты тем: 6–12 тем, все исходные темы размечены, значения из списка тем."""
+        errors: list[str] = []
+        norms = {_norm(t) for t in raw_themes if str(t).strip()}
+        themes_norm = {_norm(t) for t in dec.themes if str(t).strip()}
+        if not (6 <= len(dec.themes) <= 12):
+            errors.append(f"themes должен содержать 6–12 тем (сейчас {len(dec.themes)})")
+        if not themes_norm:
+            errors.append("themes пуст")
+        vals = {_norm(v) for v in dec.theme_map.values() if str(v).strip()}
+        if vals - themes_norm:
+            errors.append(f"значения theme_map должны быть из themes (лишних: {len(vals - themes_norm)})")
+        mapped = {_norm(k) for k in dec.theme_map}
+        missing = norms - mapped
+        if missing:
+            errors.append(f"в theme_map не размечено исходных тем: {len(missing)}")
+        return errors
+
+    def _request_theme_map(self, raw_themes: list[str], max_tokens: int) -> dict[str, str]:
+        """Отдельный компактный вызов: сгруппировать список исходных тем в 6–12 канонических и вернуть карту."""
+        system = (
+            "Ты — редактор тем базы знаний контакт-центра. Сгруппируй исходные темы звонков в 6–12 "
+            "укрупнённых канонических тем в терминах предметной области. Каждая исходная тема должна "
+            "быть сопоставлена ровно одной канонической теме. Верни СТРОГО один JSON-объект без markdown "
+            "и текста вокруг: {\"themes\": [\"каноническая тема\", ...], \"theme_map\": {\"исходная тема\": \"каноническая тема\", ...}}"
+        )
+        user = "Исходные темы (уникальные):\n" + "\n".join(f"- {t}" for t in raw_themes)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        last_err: DecisionParseError | None = None
+        for attempt in range(self.s.repair_attempts + 1):
+            res = self.llm.chat(messages, max_tokens=min(max_tokens, 4000), stage="reduce")
+            try:
+                obj = _extract_json_object(res.text)
+                themes_raw = obj.get("themes", [])
+                tmap_raw = obj.get("theme_map", {})
+                if not isinstance(themes_raw, list) or not isinstance(tmap_raw, dict):
+                    raise DecisionParseError("themes должен быть списком, theme_map — объектом")
+                themes = [str(x).strip() for x in themes_raw if str(x).strip()]
+                themes_norm = {_norm(t) for t in themes}
+                tmap_norm = {_norm(k): str(v).strip() for k, v in tmap_raw.items() if str(k).strip() and str(v).strip()}
+                norms = {_norm(t) for t in raw_themes if str(t).strip()}
+                errors: list[str] = []
+                if not (6 <= len(themes) <= 12):
+                    errors.append(f"themes должен содержать 6–12 тем (сейчас {len(themes)})")
+                bad_vals = {v for v in tmap_norm.values() if _norm(v) not in themes_norm}
+                if bad_vals:
+                    errors.append(f"значения theme_map должны быть из themes (лишних: {len(bad_vals)})")
+                missing = norms - set(tmap_norm)
+                if missing:
+                    errors.append(f"не размечено исходных тем: {len(missing)}")
+                if errors:
+                    raise DecisionParseError(errors)
+                self._save_debug("themes", {"raw": res.text[:20000]})
+                return {t: tmap_norm[_norm(t)] for t in raw_themes if _norm(t) in tmap_norm}
+            except DecisionParseError as e:
+                last_err = e
+                if attempt < self.s.repair_attempts:
+                    messages = [
+                        {"role": "system", "content": system},
+                        {
+                            "role": "user",
+                            "content": user
+                            + f"\n\nТвой предыдущий ответ не прошёл проверку: {'; '.join(e.errors)}. "
+                            "Верни заново ТОЛЬКО валидный JSON по схеме, без markdown и текста вокруг.",
+                        },
+                    ]
+                    continue
+                raise
+        raise last_err or DecisionParseError("не удалось разобрать карту тем")
 
     def _apply_decisions(self, wp: Package, dec: Decision) -> Package:
         """Применяет решения модели к строкам рабочего пакета детерминированным кодом."""
@@ -263,26 +379,53 @@ class DecisionReducer:
         alias: dict[str, str] = {}
         dropped: set[str] = set()
 
+        # Отсеиваем пересекающиеся группы: если ID встречается в нескольких группах, решение ненадёжно
+        counts: dict[str, int] = {}
         for grp in dec.duplicates:
-            ids_q = [x for x in grp if x in qa_by_id and x not in dropped]
+            for x in {str(i).strip() for i in grp}:
+                counts[x] = counts.get(x, 0) + 1
+        for grp in dec.duplicates:
+            ids_unique = []
+            for x in grp:
+                xs = str(x).strip()
+                if xs and xs not in ids_unique:
+                    ids_unique.append(xs)
+            if len(ids_unique) < 2 or any(counts.get(x, 0) > 1 for x in ids_unique):
+                continue
+            ids_q = [x for x in ids_unique if x in qa_by_id and x not in dropped]
             if len(ids_q) >= 2:
                 canon = qa_by_id[ids_q[0]]
                 sources: list[str] = []
-                for rid in ids_q:
+                for rid in ids_q[1:]:
                     row = qa_by_id[rid]
+                    # консервативная проверка: вопрос/ответ близки и нет конфликтующих чисел
+                    if not _similar_text(canon[2], row[2], 0.80):
+                        continue
+                    if not _similar_text(canon[3], row[3], 0.62):
+                        continue
+                    if _numbers(canon[3]) != _numbers(row[3]):
+                        continue
                     for part in re.split(r";\s*", row[4] or ""):
                         part_s = part.strip()
                         if part_s and part_s not in sources:
                             sources.append(part_s)
-                    if rid != ids_q[0]:
-                        alias[rid] = ids_q[0]
-                        dropped.add(rid)
-                if sources:
-                    canon[4] = "; ".join(sources)
+                    alias[rid] = ids_q[0]
+                    dropped.add(rid)
+                canon_sources = [s.strip() for s in re.split(r";\s*", canon[4] or "") if s.strip()]
+                merged_sources = [s for s in canon_sources]
+                for s in sources:
+                    if s not in merged_sources:
+                        merged_sources.append(s)
+                if merged_sources:
+                    canon[4] = "; ".join(merged_sources)
                 continue
-            ids_r = [x for x in grp if x in rec_by_id and x not in dropped]
+            ids_r = [x for x in ids_unique if x in rec_by_id and x not in dropped]
             if len(ids_r) >= 2:
+                canon_r = rec_by_id[ids_r[0]]
                 for rid in ids_r[1:]:
+                    row = rec_by_id[rid]
+                    if not _similar_text(canon_r[2], row[2], 0.80):
+                        continue
                     alias[rid] = ids_r[0]
                     dropped.add(rid)
 
@@ -351,6 +494,20 @@ class DecisionReducer:
         if max_tokens < 1024:
             raise ContextOverflowError("недостаточно места в контексте для решений reduce")
         dec = self._request_decisions(user, max_tokens)
+        raw_themes = sorted({
+            str(r[1]).strip()
+            for key in ("qa", "recommendations", "contradictions")
+            for r in wp.tables[key].rows
+            if len(r) > 1 and str(r[1]).strip()
+        })
+        if raw_themes and self._theme_errors(raw_themes, dec):
+            # отдельный компактный вызов на темы: основная модель часто не укладывает их в 6–12
+            try:
+                tmap = self._request_theme_map(raw_themes, max_tokens)
+                dec.theme_map = tmap
+                dec.themes = sorted(set(tmap.values()))
+            except (DecisionParseError, OutputTruncatedError, ContextOverflowError):
+                pass
         return sanitize_package(self._apply_decisions(wp, dec)).package
 
     def _merge_group(self, pkgs: list[Package], depth: int = 0) -> Package:

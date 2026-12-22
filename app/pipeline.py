@@ -296,7 +296,9 @@ def _run(job_id: str) -> dict:
                 _update_progress(job_id, 70 + int(25 * frac), last_progress)
 
             if reduce_mode in ("decisions", "decision"):
-                reducer = DecisionReducer(llm, settings, reduce_prompt, on_progress=on_prog)
+                reducer = DecisionReducer(
+                    llm, settings, reduce_prompt, on_progress=on_prog, debug_dir=jdir / "reduce_decisions"
+                )
             else:
                 reducer = Reducer(llm, settings, reduce_prompt, on_progress=on_prog)
             try:
