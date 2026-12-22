@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Подготовка свежего GPU-сервера Ubuntu (immers.cloud) и запуск сервиса «Звонки в знания».
-# Использование:  bash scripts/bootstrap.sh [--monitoring]
+# Использование:  bash scripts/bootstrap.sh [--monitoring] [--a100 | --rtx4090]
 set -euo pipefail
 
 WITH_MONITORING=0
-ENV_TEMPLATE=".env.example"
+ENV_TEMPLATE=".env.a100.example"
 for arg in "$@"; do
   case "$arg" in
     --monitoring) WITH_MONITORING=1 ;;
+    --a100) ENV_TEMPLATE=".env.a100.example" ;;
     --rtx4090) ENV_TEMPLATE=".env.rtx4090.example" ;;
   esac
 done

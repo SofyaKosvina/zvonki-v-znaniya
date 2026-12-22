@@ -16,7 +16,7 @@ htmlcov/
 # Окружение и секреты
 .env
 .env.*
-!.env.example
+!.env.a100.example
 !.env.rtx4090.example
 *.pem
 *.key

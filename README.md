@@ -44,7 +44,7 @@
 ```bash
 git clone https://github.com/SofyaKosvina/zvonki-v-znaniya.git
 cd zvonki-v-znaniya
-bash scripts/bootstrap.sh                # добавить --monitoring для Grafana/Prometheus
+bash scripts/bootstrap.sh                # A100 80 ГБ; для RTX 4090 — --rtx4090, для Grafana — --monitoring
 ```
 
 На ноутбуке — SSH-туннель и браузер:
@@ -68,7 +68,8 @@ ssh -L 8080:localhost:8080 -L 3000:localhost:3000 ubuntu@IP_СЕРВЕРА
 README.md                     — описание проекта
 Dockerfile                    — образ приложения
 docker-compose.yml            — vllm + app + профиль monitoring
-.env.example                  — переменные окружения (без секретов)
+.env.a100.example             — конфиг для NVIDIA A100 80 ГБ (bf16, контекст 64k)
+.env.rtx4090.example          — конфиг для RTX 4090 24 ГБ (AWQ 4-bit, FP8 KV, контекст 32k)
 requirements.txt / -dev.txt   — зависимости приложения и тестов
 app/
   main.py                     — FastAPI: API заданий, превью, скачивание, /metrics, /healthz
