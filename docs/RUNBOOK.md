@@ -45,7 +45,7 @@ cd zvonki-v-znaniya
 bash scripts/bootstrap.sh
 ```
 
-Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): bf16-модель, контекст 64k, батчи и склейка по 16k токенов, `MAP_CONCURRENCY=5`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
+Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 64k, батчи 6k, `MAX_OUTPUT_TOKENS=24000`, `MAP_CONCURRENCY=8`, `REDUCE_CONCURRENCY=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
 
 Скрипт сам:
 - проверит/установит Docker и NVIDIA Container Toolkit,

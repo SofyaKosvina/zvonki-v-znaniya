@@ -242,6 +242,75 @@ def test_reducer_skips_hopeless_recombine():
     assert len(merged.tables["qa"].rows) == 2
 
 
+def test_decision_reduce_applies_theme_map_and_duplicates():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.reduce_decisions import DecisionReducer
+
+    p1 = parse_package(sample_pkg_text(theme="Оплата", q="Как пополнить счёт?", a="В личном кабинете.",
+                                       source="call1.txt", qa="Пополните в личном кабинете."))
+    p2 = parse_package(sample_pkg_text(theme="Платежи", q="Как пополнить лицевой счёт?", a="Через личный кабинет.",
+                                       source="call2.txt", qa="Пополните в ЛК."))
+
+    class DecisionLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls.append((stage, messages[-1]["content"]))
+            decision = {
+                "themes": ["Оплата и платежи"],
+                "theme_map": {"Оплата": "Оплата и платежи", "Платежи": "Оплата и платежи"},
+                "duplicates": [["P001", "P002"]],
+                "contradictions": [],
+            }
+            return ChatResult(text=json.dumps(decision, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(reduce_mode="decisions", reduce_concurrency=1, max_output_tokens=6000, max_model_len=16384)
+    fake = DecisionLLM()
+    reducer = DecisionReducer(fake, s, "prompt")
+    merged = reducer.merge([p1, p2])
+    assert len(merged.tables["qa"].rows) == 1
+    row = merged.tables["qa"].rows[0]
+    assert row[1] == "Оплата и платежи"
+    assert "call1.txt" in row[4] and "call2.txt" in row[4]
+    assert reducer.fallback_groups == 0
+
+
+def test_decision_reduce_builds_cross_batch_contradiction():
+    import json
+    from app.config import Settings
+    from app.llm import ChatResult
+    from app.reduce_decisions import DecisionReducer
+
+    p1 = parse_package(sample_pkg_text(theme="Тарифы", q="Сколько стоит?", a="1000 рублей.",
+                                       source="call1.txt", qq="Сколько стоит?", qa="Тысяча рублей."))
+    p2 = parse_package(sample_pkg_text(theme="Цены", q="Сколько стоит?", a="1400 рублей.",
+                                       source="call2.txt", qq="Сколько стоит?", qa="Тысяча четыреста."))
+
+    class DecisionLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls.append((stage, messages[-1]["content"]))
+            decision = {
+                "themes": ["Тарифы и стоимость"],
+                "theme_map": {"Тарифы": "Тарифы и стоимость", "Цены": "Тарифы и стоимость"},
+                "duplicates": [],
+                "contradictions": [{"ids": ["P001", "P002"], "причина": "разная цена", "тип": "фактическое",
+                                    "серьёзность": "высокая", "приоритет": "1"}],
+            }
+            return ChatResult(text=json.dumps(decision, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+
+    s = Settings(reduce_mode="decisions", reduce_concurrency=1, max_output_tokens=6000, max_model_len=16384)
+    merged = DecisionReducer(DecisionLLM(), s, "prompt").merge([p1, p2])
+    assert len(merged.tables["qa"].rows) == 2
+    assert merged.tables["qa"].rows[0][1] == "Тарифы и стоимость"
+    cons = merged.tables["contradictions"].rows
+    assert len(cons) == 1
+    row = cons[0]
+    assert row[2] == "Сколько стоит?"
+    assert "1000 рублей" in row[3] and "1400 рублей" in row[3]
+    assert row[4].startswith("1) call1.txt") and "|| 2) call2.txt" in row[4]
+    assert row[8] == "фактическое"
+
+
 def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):
     from app.config import Settings
     s = Settings()

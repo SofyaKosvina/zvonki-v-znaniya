@@ -39,6 +39,8 @@ class Settings:
     merge_input_tokens: int = field(default_factory=lambda: _int("MERGE_INPUT_TOKENS", 14000))
     map_concurrency: int = field(default_factory=lambda: max(1, _int("MAP_CONCURRENCY", 3)))
     reduce_concurrency: int = field(default_factory=lambda: max(1, _int("REDUCE_CONCURRENCY", 2)))
+    reduce_mode: str = field(default_factory=lambda: (os.getenv("REDUCE_MODE", "full") or "full").strip().lower())
+    decision_max_tokens: int = field(default_factory=lambda: _int("DECISION_MAX_TOKENS", 8000))
     llm_timeout_s: float = field(default_factory=lambda: _float("LLM_TIMEOUT_S", 900.0))
     llm_max_retries: int = field(default_factory=lambda: _int("LLM_MAX_RETRIES", 3))
     repair_attempts: int = field(default_factory=lambda: _int("REPAIR_ATTEMPTS", 2))

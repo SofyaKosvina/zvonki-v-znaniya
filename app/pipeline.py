@@ -15,8 +15,9 @@ from .config import settings
 from .exporter import FinalizeStats, build_summary, dedupe_and_renumber, make_zip, write_results
 from .llm import ContextOverflowError, LLMClient, LLMTransportError, OutputTruncatedError
 from .parser import Package, PackageParseError, concat_packages
-from .prompts import build_corpus_message, load_reduce_prompt, load_system_prompt
+from .prompts import build_corpus_message, load_reduce_decisions_prompt, load_reduce_prompt, load_system_prompt
 from .reduce import Reducer
+from .reduce_decisions import DecisionReducer
 from .uploads import Document
 
 
@@ -147,7 +148,11 @@ def _run(job_id: str) -> dict:
     llm = LLMClient(settings)
     try:
         system_prompt = load_system_prompt(settings)
-        reduce_prompt = load_reduce_prompt(settings)
+        reduce_mode = (settings.reduce_mode or "full").strip().lower()
+        if reduce_mode in ("decisions", "decision"):
+            reduce_prompt = load_reduce_decisions_prompt(settings)
+        else:
+            reduce_prompt = load_reduce_prompt(settings)
         doc_tokens = [llm.count_tokens(d.text) for d in docs]
         total_tokens = sum(doc_tokens)
         batches = build_batches(docs, llm.count_tokens, settings.batch_doc_tokens)
@@ -290,7 +295,10 @@ def _run(job_id: str) -> dict:
                 """Переводит прогресс reduce (0..1) в проценты задания (70..95)."""
                 _update_progress(job_id, 70 + int(25 * frac), last_progress)
 
-            reducer = Reducer(llm, settings, reduce_prompt, on_progress=on_prog)
+            if reduce_mode in ("decisions", "decision"):
+                reducer = DecisionReducer(llm, settings, reduce_prompt, on_progress=on_prog)
+            else:
+                reducer = Reducer(llm, settings, reduce_prompt, on_progress=on_prog)
             try:
                 merged = reducer.merge(packages)
                 reduce_fallbacks = reducer.fallback_groups

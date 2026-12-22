@@ -28,6 +28,11 @@ def load_reduce_prompt(settings: Settings) -> str:
     return load_prompt(settings, "reduce_prompt_draft.txt", "reduce_prompt.txt")
 
 
+def load_reduce_decisions_prompt(settings: Settings) -> str:
+    """Загружает промпт компактной склейки решений (reduce только решений)."""
+    return load_prompt(settings, "reduce_decisions_prompt.txt")
+
+
 def build_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
     """Формирует пользовательское сообщение с частью корпуса для map-вызова."""
     return (

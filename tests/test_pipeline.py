@@ -104,6 +104,33 @@ def test_local_reduce_fallback_keeps_result(env, monkeypatch):
     assert "часть склейки выполнена без LLM" in summary
 
 
+def test_pipeline_decisions_mode(env, monkeypatch):
+    import json
+    from app.llm import ChatResult
+
+    class DecisionFake(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            if stage == "reduce":
+                self.calls.append((stage, messages[-1]["content"]))
+                decision = {"themes": ["Оплата и лимиты"], "theme_map": {}, "duplicates": [], "contradictions": []}
+                return ChatResult(text=json.dumps(decision, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+
+    fake = DecisionFake()
+    monkeypatch.setattr(pipeline, "LLMClient", lambda s: fake)
+    monkeypatch.setattr(settings, "batch_doc_tokens", 120)
+    monkeypatch.setattr(settings, "reduce_mode", "decisions")
+    monkeypatch.setattr(settings, "reduce_concurrency", 1)
+    long1 = ("Клиент: Вопрос про оплату и лимиты. Оператор: Ответ про оплату. " * 12).encode()
+    long2 = ("Клиент: Вопрос про настройку услуг. Оператор: Ответ про настройку. " * 12).encode()
+    job_id = make_job(fake, [("call_1.txt", long1), ("call_2.txt", long2)])
+    stats = pipeline._run(job_id)
+    assert any(st == "reduce" for st, _ in fake.calls)
+    assert stats["partial"] is False
+    assert stats["merge_fallback"] is False
+    assert stats["pairs"] >= 2
+
+
 def test_map_runs_batches_in_parallel(env, monkeypatch):
     import threading
     import time
