@@ -77,6 +77,33 @@ def test_multi_batch_reduce(env, monkeypatch):
     assert stats["coverage_pct"] == 100.0
 
 
+def test_local_reduce_fallback_keeps_result(env, monkeypatch):
+    from app.llm import OutputTruncatedError
+
+    class ReduceTruncLLM(FakeLLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            if stage == "reduce":
+                self.calls.append((stage, messages[-1]["content"]))
+                raise OutputTruncatedError("ответ оборван по лимиту токенов")
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage)
+
+    fake = ReduceTruncLLM()
+    monkeypatch.setattr(pipeline, "LLMClient", lambda s: fake)
+    monkeypatch.setattr(settings, "batch_doc_tokens", 120)
+    long1 = ("Клиент: Вопрос про оплату и лимиты. Оператор: Ответ про оплату. " * 12).encode()
+    long2 = ("Клиент: Вопрос про настройку услуг. Оператор: Ответ про настройку. " * 12).encode()
+    job_id = make_job(fake, [("call_1.txt", long1), ("call_2.txt", long2)])
+    stats = pipeline._run(job_id)
+    job = db.get_job(job_id)
+    assert job["status"] == "done"
+    assert stats["pairs"] >= 2
+    assert stats["merge_fallback"] is False
+    assert stats["reduce_fallbacks"] >= 1
+    assert stats["partial"] is True
+    summary = (job_dir(job_id) / "result" / "резюме.csv").read_text(encoding="utf-8-sig")
+    assert "часть склейки выполнена без LLM" in summary
+
+
 def test_partial_result_on_transport_error(env, monkeypatch):
     fake = FakeLLM(fail_keyword="bad.txt")
     monkeypatch.setattr(pipeline, "LLMClient", lambda s: fake)

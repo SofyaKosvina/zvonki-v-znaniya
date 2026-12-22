@@ -25,6 +25,7 @@ class FinalizeStats:
     docs_without_pairs: list[str] = field(default_factory=list)
     validation_warnings: list[str] = field(default_factory=list)
     merge_fallback: bool = False
+    reduce_fallbacks: int = 0
     model_limitations: str = ""
     failed_batch_notes: list[str] = field(default_factory=list)
 
@@ -142,6 +143,8 @@ def build_summary(stats: FinalizeStats, pkg: Package) -> Table:
         limits.append(f"обработано {_fmt_pct(stats.coverage_pct)}% расшифровок")
     if stats.merge_fallback:
         limits.append("склейка батчей выполнена без LLM")
+    elif stats.reduce_fallbacks:
+        limits.append(f"часть склейки выполнена без LLM (групп: {stats.reduce_fallbacks})")
     if stats.validation_warnings:
         limits.append(f"замечаний валидации: {len(stats.validation_warnings)}")
     if stats.failed_batch_notes:

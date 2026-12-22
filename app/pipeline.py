@@ -13,7 +13,7 @@ from .chatflow import generate_package
 from .config import settings
 from .exporter import FinalizeStats, build_summary, dedupe_and_renumber, make_zip, write_results
 from .llm import ContextOverflowError, LLMClient, LLMTransportError, OutputTruncatedError
-from .parser import FILES, Package, PackageParseError, Table
+from .parser import Package, PackageParseError, concat_packages
 from .prompts import build_corpus_message, load_reduce_prompt, load_system_prompt
 from .reduce import Reducer
 from .uploads import Document
@@ -62,21 +62,6 @@ def _split_item_text(text: str, count_tokens) -> tuple[str, str]:
     if sp < mid // 2:
         sp = mid
     return text[:sp], text[sp:]
-
-
-def _concat_packages(packages: list[Package]) -> Package:
-    """Детерминированная склейка пакетов без LLM (запасной вариант, если reduce не удался)."""
-    tables: dict[str, Table] = {}
-    warnings: list[str] = []
-    for key, (_, cols) in FILES.items():
-        rows: list[list[str]] = []
-        for p in packages:
-            t = p.tables.get(key)
-            if t:
-                rows.extend(t.rows)
-                warnings.extend(t.warnings if hasattr(t, "warnings") else [])
-        tables[key] = Table(list(cols), rows)
-    return Package(tables=tables, warnings=warnings)
 
 
 def _update_progress(job_id: str, value: int, last: list[int]) -> None:
@@ -243,6 +228,7 @@ def _run(job_id: str) -> dict:
             raise PipelineError("ни один батч не удалось обработать")
 
         merge_fallback = False
+        reduce_fallbacks = 0
         if len(packages) > 1:
             def on_prog(frac: float):
                 """Переводит прогресс reduce (0..1) в проценты задания (70..95)."""
@@ -251,15 +237,23 @@ def _run(job_id: str) -> dict:
             reducer = Reducer(llm, settings, reduce_prompt, on_progress=on_prog)
             try:
                 merged = reducer.merge(packages)
+                reduce_fallbacks = reducer.fallback_groups
+                if reduce_fallbacks:
+                    warnings_all.append(
+                        f"часть склейки выполнена без LLM (групп: {reduce_fallbacks})"
+                    )
+                    with (jdir / "logs.txt").open("a", encoding="utf-8") as lf:
+                        for w in reducer.fallback_warnings[:10]:
+                            lf.write(f"reduce local fallback: {w}\n")
             except LLMTransportError as e:
                 (jdir / "logs.txt").open("a", encoding="utf-8").write(f"reduce transport error: {e}\n")
                 merge_fallback = True
-                merged = _concat_packages(packages)
+                merged = concat_packages(packages)
                 failed_notes.append("склейка выполнена без LLM (сервер модели недоступен)")
             except Exception as e:
                 (jdir / "logs.txt").open("a", encoding="utf-8").write(f"reduce error: {e}\n{traceback.format_exc()}\n")
                 merge_fallback = True
-                merged = _concat_packages(packages)
+                merged = concat_packages(packages)
                 failed_notes.append("склейка выполнена без LLM (ошибка склейки)")
         else:
             merged = packages[0]
@@ -282,7 +276,13 @@ def _run(job_id: str) -> dict:
         coverage = 100.0 if total_tokens <= 0 else 100.0 * processed_tokens / total_tokens
         if coverage >= 99.95:
             coverage = 100.0
-        partial = coverage < 99.5 or merge_fallback or failed_batches > 0 or bool(model_limitations and failed_batches)
+        partial = (
+            coverage < 99.5
+            or merge_fallback
+            or reduce_fallbacks > 0
+            or failed_batches > 0
+            or bool(model_limitations and failed_batches)
+        )
         stats = FinalizeStats(
             files_uploaded=int(meta.get("stats", {}).get("files_uploaded", len(docs))),
             docs_total=len(docs),
@@ -295,6 +295,7 @@ def _run(job_id: str) -> dict:
             docs_without_pairs=docs_without,
             validation_warnings=warnings_all,
             merge_fallback=merge_fallback,
+            reduce_fallbacks=reduce_fallbacks,
             model_limitations=model_limitations,
             failed_batch_notes=failed_notes,
         )
@@ -332,6 +333,7 @@ def _run(job_id: str) -> dict:
             "coverage_pct": round(coverage, 1),
             "partial": partial,
             "merge_fallback": merge_fallback,
+            "reduce_fallbacks": reduce_fallbacks,
             "duration_s": round(duration, 1),
             "warnings": warnings_all[:50],
         }

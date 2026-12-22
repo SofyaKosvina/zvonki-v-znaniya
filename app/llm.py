@@ -44,6 +44,9 @@ class LLMClient:
         """Создаёт HTTP-клиент с таймаутами из настроек."""
         self.s = settings
         self.base_url = settings.vllm_base_url.rstrip("/")
+        # /tokenize в vLLM живёт в корне API, а не под /v1 (иначе 404 и грубая эвристика)
+        root = self.base_url[:-3] if self.base_url.endswith("/v1") else self.base_url
+        self.tokenize_url = root + "/tokenize"
         self.model = settings.vllm_model
         self._token_cache: dict[str, int] = {}
         self._http = httpx.Client(
@@ -62,7 +65,7 @@ class LLMClient:
         count = None
         try:
             r = self._http.post(
-                f"{self.base_url}/tokenize",
+                self.tokenize_url,
                 json={"model": self.model, "prompt": text},
                 headers=self._headers(),
                 timeout=20.0,

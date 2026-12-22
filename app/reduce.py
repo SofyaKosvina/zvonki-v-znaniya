@@ -6,7 +6,7 @@ from typing import Callable
 from .chatflow import generate_package
 from .config import Settings
 from .llm import ContextOverflowError, LLMClient, OutputTruncatedError
-from .parser import Package, package_to_text
+from .parser import Package, PackageParseError, concat_packages, package_to_text
 from .prompts import build_reduce_message
 from .validator import sanitize_package
 
@@ -25,30 +25,48 @@ class Reducer:
         self.s = settings
         self.prompt = reduce_prompt
         self.on_progress = on_progress
+        self.fallback_groups = 0
+        self.fallback_warnings: list[str] = []
 
-    def _merge_group(self, pkgs: list[Package], depth: int = 0) -> Package:
-        """Сводит группу пакетов одним вызовом; при переполнении контекста делит группу."""
-        if len(pkgs) == 1:
-            return pkgs[0]
+    def _call_merge(self, pkgs: list[Package]) -> Package:
+        """Один reduce-вызов: просит модель свести группу пакетов в один пакет."""
         texts = [package_to_text(p) for p in pkgs]
         user = build_reduce_message(texts)
         input_tokens = self.llm.count_tokens(self.prompt) + self.llm.count_tokens(user) + 32
         max_tokens = min(self.s.max_output_tokens, self.s.max_model_len - input_tokens - 256)
+        if max_tokens < 1024:
+            raise ContextOverflowError("недостаточно места для ответа")
+        pkg, _ = generate_package(
+            self.llm, self.prompt, user, stage="reduce", settings=self.s, max_tokens=max_tokens
+        )
+        return pkg
+
+    def _fallback(self, pkgs: list[Package], reason: str) -> Package:
+        """Локальный запасной вариант: склеивает группу без LLM и запоминает предупреждение."""
+        self.fallback_groups += 1
+        self.fallback_warnings.append(reason)
+        return concat_packages(pkgs)
+
+    def _merge_group(self, pkgs: list[Package], depth: int = 0) -> Package:
+        """Сводит группу пакетов одним вызовом; при переполнении контекста/лимита ответа или ошибке формата делит группу, а на пределе глубины склеивает её без LLM, не роняя всю склейку."""
+        if len(pkgs) == 1:
+            return pkgs[0]
         try:
-            if max_tokens < 1024:
-                raise ContextOverflowError("недостаточно места для ответа")
-            pkg, _ = generate_package(
-                self.llm, self.prompt, user, stage="reduce", settings=self.s, max_tokens=max_tokens
-            )
-            return pkg
-        except (ContextOverflowError, OutputTruncatedError):
-            if depth >= 2 or len(pkgs) < 2:
-                raise
+            return self._call_merge(pkgs)
+        except (ContextOverflowError, OutputTruncatedError, PackageParseError) as e:
+            max_depth = max(2, self.s.max_split_depth)
+            if depth >= max_depth:
+                return self._fallback(pkgs, f"группа из {len(pkgs)} пакетов: {type(e).__name__}")
             mid = len(pkgs) // 2
             left = self._merge_group(pkgs[:mid], depth + 1)
             right = self._merge_group(pkgs[mid:], depth + 1)
-            # свежеиспечённые результаты — в одну группу (без наращивания depth)
-            return self._merge_group([left, right], 2)
+            # свежеиспечённые результаты — пробуем свести вместе один раз, иначе локальный fallback
+            try:
+                return self._call_merge([left, right])
+            except (ContextOverflowError, OutputTruncatedError, PackageParseError) as e2:
+                return self._fallback(
+                    [left, right], f"итоговая склейка {len(pkgs)} пакетов: {type(e2).__name__}"
+                )
 
     def merge(self, packages: list[Package]) -> Package:
         """Склеивает все пакеты в один: группирует по бюджету токенов, вызывает модель, повторяет раунды, пока не останется один пакет. Вызывает on_progress(0..1)."""

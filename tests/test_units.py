@@ -8,7 +8,7 @@ import pytest
 
 from app.batcher import build_batches, split_document
 from app.exporter import build_summary, dedupe_and_renumber, make_zip, read_preview, write_results, FinalizeStats
-from app.parser import PackageParseError, parse_package, package_to_text
+from app.parser import PackageParseError, concat_packages, parse_package, package_to_text
 from app.uploads import Document, UploadError, ingest_uploads
 from app.validator import sanitize_package
 
@@ -103,6 +103,79 @@ def test_package_to_text_roundtrip():
     pkg = parse_package(sample_pkg_text())
     pkg2 = parse_package(package_to_text(pkg))
     assert pkg2.tables["qa"].rows == pkg.tables["qa"].rows
+
+
+def test_llm_count_tokens_uses_root_tokenize(monkeypatch):
+    from app.config import Settings
+    from app.llm import LLMClient
+
+    llm = LLMClient(Settings(vllm_base_url="http://vllm:8000/v1"))
+    seen = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"count": 7}
+
+    def fake_post(url, **kwargs):
+        seen["url"] = url
+        return Resp()
+
+    monkeypatch.setattr(llm._http, "post", fake_post)
+    assert llm.count_tokens("привет, мир") == 7
+    assert seen["url"] == "http://vllm:8000/tokenize"
+    llm.close()
+
+
+def test_concat_packages_keeps_only_limitations_from_summary():
+    p1 = parse_package(sample_pkg_text())
+    p2 = parse_package(sample_pkg_text(q="Второй вопрос?", a="Второй ответ."))
+    p1.tables["summary"].rows += [
+        ["Обработано файлов/фрагментов", "1", "часть 1 из 2"],
+        ["Основные ограничения", "ASR", "общие ограничения"],
+    ]
+    p2.tables["summary"].rows += [
+        ["Обработано фрагментов", "1", "из 2"],
+        ["Основные ограничения", "ASR", "общие ограничения"],
+    ]
+    merged = concat_packages([p1, p2])
+    assert len(merged.tables["qa"].rows) == 2
+    summary_rows = merged.tables["summary"].rows
+    assert [r[0] for r in summary_rows] == ["Основные ограничения"]
+    assert len(summary_rows) == 1
+
+
+def test_reducer_local_fallback_on_truncated_output():
+    from app.config import Settings
+    from app.llm import OutputTruncatedError
+    from app.reduce import Reducer
+
+    s = Settings(max_output_tokens=6000, max_model_len=16384, max_split_depth=2, merge_input_tokens=14000)
+    p1 = parse_package(sample_pkg_text())
+    p2 = parse_package(sample_pkg_text(q="Второй вопрос?", a="Второй ответ."))
+
+    class TruncLLM:
+        def __init__(self):
+            self.calls = 0
+
+        def count_tokens(self, text):
+            return max(1, len(text) // 2 + 4)
+
+        def close(self):
+            pass
+
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map"):
+            self.calls += 1
+            raise OutputTruncatedError("ответ оборван по лимиту токенов")
+
+    fake = TruncLLM()
+    reducer = Reducer(fake, s, "reduce prompt")
+    merged = reducer.merge([p1, p2])
+    assert fake.calls >= 1
+    assert reducer.fallback_groups >= 1
+    assert reducer.fallback_warnings
+    assert len(merged.tables["qa"].rows) == 2
 
 
 def test_ingest_txt_json_cp1251_zip_and_rejects(tmp_path):

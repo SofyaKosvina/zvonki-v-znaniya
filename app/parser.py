@@ -69,6 +69,36 @@ class Package:
         return cls(tables={k: Table.from_dict(v) for k, v in d["tables"].items()}, warnings=list(d.get("warnings", [])))
 
 
+def concat_packages(packages: list[Package]) -> Package:
+    """Детерминированная склейка пакетов без LLM (запасной вариант, если reduce не удался).
+
+    Для резюме сохраняются только строки «Основные ограничения» (без служебных строк
+    отдельных батчей вроде «часть 1 из 13»); итоговое резюме собирает бэкенд.
+    """
+    tables: dict[str, Table] = {}
+    warnings: list[str] = []
+    for key, (_, cols) in FILES.items():
+        rows: list[list[str]] = []
+        seen_limitations: set[tuple[str, str]] = set()
+        for p in packages:
+            t = p.tables.get(key)
+            if not t:
+                continue
+            if key == "summary":
+                for r in t.rows:
+                    cells = list((r + ["", "", ""])[:3])
+                    if cells[0].strip().lower() != "основные ограничения":
+                        continue
+                    k = (cells[1].strip(), cells[2].strip())
+                    if k not in seen_limitations:
+                        seen_limitations.add(k)
+                        rows.append(cells)
+            else:
+                rows.extend(t.rows)
+        tables[key] = Table(list(cols), rows)
+    return Package(tables=tables, warnings=warnings)
+
+
 class PackageParseError(Exception):
     """Ошибка формата ответа модели: содержит список конкретных замечаний."""
     def __init__(self, errors: list[str]):
