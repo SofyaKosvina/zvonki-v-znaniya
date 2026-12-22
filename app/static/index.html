@@ -52,7 +52,6 @@
   /* progress */
   .progress-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px}
   .progress-head .st{font-size:16px;font-weight:600}
-  .progress-head .right{display:flex;align-items:center;gap:12px;flex:0 0 auto}
   .progress-head .pct{font-size:28px;font-weight:700;color:var(--accent);white-space:nowrap}
   .bar{height:12px;border-radius:8px;background:#e9eaf2;overflow:hidden}
   .bar > i{display:block;height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#6366f1,#4f46e5);transition:width .6s linear}
@@ -169,12 +168,7 @@
     <div class="card" id="cardProgress">
       <div class="progress-head">
         <div class="st" id="progStatus">Обработка…</div>
-        <div class="right">
-          <div class="pct" id="progPct">0%</div>
-          <button class="btn btn-ghost btn-icon home-btn" type="button" title="Загрузить другие файлы" aria-label="Загрузить другие файлы">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
-          </button>
-        </div>
+        <div class="pct" id="progPct">0%</div>
       </div>
       <div class="bar" id="progBarBox"><i id="progBar"></i></div>
       <div class="progress-foot" id="progFoot">Обычно занимает несколько минут. Страницу можно свернуть — обработка продолжится.</div>
