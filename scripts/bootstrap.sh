@@ -4,7 +4,14 @@
 set -euo pipefail
 
 WITH_MONITORING=0
-if [[ "${1:-}" == "--monitoring" ]]; then WITH_MONITORING=1; fi
+ENV_TEMPLATE=".env.example"
+for arg in "$@"; do
+  case "$arg" in
+    --monitoring) WITH_MONITORING=1 ;;
+    --rtx4090) ENV_TEMPLATE=".env.rtx4090.example" ;;
+  esac
+done
+echo "Шаблон окружения: ${ENV_TEMPLATE}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -51,10 +58,10 @@ $SUDO systemctl restart docker || true
 
 log "4/6 Готовим .env"
 if [[ ! -f .env ]]; then
-  cp .env.example .env
+  cp "${ENV_TEMPLATE}" .env
   NEW_PW="$(openssl rand -hex 12 2>/dev/null || echo 'change-me-please')"
   sed -i "s/^GRAFANA_ADMIN_PASSWORD=.*/GRAFANA_ADMIN_PASSWORD=${NEW_PW}/" .env
-  echo "Создан .env (пароль Grafana сгенерирован)."
+  echo "Создан .env из ${ENV_TEMPLATE} (пароль Grafana сгенерирован)."
 else
   echo ".env уже существует — не трогаем."
 fi

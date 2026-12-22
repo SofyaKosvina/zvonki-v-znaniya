@@ -13,7 +13,7 @@ services:
       - --max-model-len
       - ${MAX_MODEL_LEN:-65536}
       - --gpu-memory-utilization
-      - "0.90"
+      - "${GPU_MEM_UTIL:-0.90}"
     environment:
       HF_HOME: /root/.cache/huggingface
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
