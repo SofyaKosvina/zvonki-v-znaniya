@@ -61,7 +61,7 @@ class Settings:
     map_concurrency: int = field(default_factory=lambda: max(1, _int("MAP_CONCURRENCY", 3)))
     reduce_concurrency: int = field(default_factory=lambda: max(1, _int("REDUCE_CONCURRENCY", 2)))
     reduce_mode: str = field(default_factory=lambda: (os.getenv("REDUCE_MODE", "full") or "full").strip().lower())
-    pipeline_mode: str = field(default_factory=lambda: (os.getenv("PIPELINE_MODE", "v2") or "v2").strip().lower())
+    pipeline_mode: str = field(default_factory=lambda: (os.getenv("PIPELINE_MODE", "v3") or "v3").strip().lower())
     decision_max_tokens: int = field(default_factory=lambda: _int("DECISION_MAX_TOKENS", 8000))
     recommendations_max: int = field(default_factory=lambda: max(1, _int("RECOMMENDATIONS_MAX", 25)))
     recommendations_group_size: int = field(
@@ -88,6 +88,8 @@ class Settings:
     v2_max_contradiction_candidates: int = field(default_factory=lambda: _int("V2_MAX_CONTRA_CANDIDATES", 240))
     v2_contradiction_batch_size: int = field(default_factory=lambda: _int("V2_CONTRA_BATCH_SIZE", 20))
     v2_drop_unverified_quotes: bool = field(default_factory=lambda: _bool("V2_DROP_UNVERIFIED_QUOTES", True))
+    v2_quote_align_threshold: float = field(default_factory=lambda: _float("V2_QUOTE_ALIGN_THRESHOLD", 0.72))
+    v2_question_align_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_ALIGN_THRESHOLD", 0.62))
 
     # Пути
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))))

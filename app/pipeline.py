@@ -471,7 +471,7 @@ def _run(job_id: str) -> dict:
 
 def run_job(job_id: str) -> None:
     """Точка входа воркера: выполняет задание и фиксирует ошибки в БД."""
-    if (getattr(settings, "pipeline_mode", "legacy") or "legacy").strip().lower() == "v2":
+    if (getattr(settings, "pipeline_mode", "legacy") or "legacy").strip().lower() in ("v2", "v3"):
         from .pipeline_v2 import run_job_v2
 
         return run_job_v2(job_id)

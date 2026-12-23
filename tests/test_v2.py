@@ -223,3 +223,35 @@ def test_v2_llm_json_mode_and_seed(monkeypatch):
     assert seen[0]["response_format"] == {"type": "json_object"}
     llm.close()
 
+def test_v3_filter_pairs_drops_declarative_and_operator_questions():
+    from app.v2_global import filter_pairs
+
+    rows = [
+        ["P001", "тест", "Можно ли подключить телефонию с одним номером?", "Можно подключить.", "a.txt", "q", "a", "уверенность=0.9; флаги: нет"],
+        ["P002", "тест", "Я просто его заведу, я закину, то пару тройку звонков проведу и по воронкам посмотрю, как оно работает.", "Исходящий обзвон, да.", "a.txt", "q", "a", "уверенность=0.8; флаги: нет"],
+        ["P003", "тест", "Какую ошибку выдаёт приложение?", "Уточните, какую ошибку выдаёт приложение конкретно.", "a.txt", "q", "a", "уверенность=0.8; флаги: нет"],
+    ]
+    pkg, warns, stats = filter_pairs(_pkg(rows))
+    assert stats["before"] == 3 and stats["after"] == 1 and stats["dropped"] == 2
+    assert pkg.tables["qa"].rows[0][2] == "Можно ли подключить телефонию с одним номером?"
+
+
+def test_v3_alignment_recovers_paraphrased_quote_and_rejects_fabricated():
+    from app.v2_global import validate_citations
+
+    docs = [Document("a.txt", "Сотрудник, 11:16:19 , Про аудиофайл нет записи ролика в студии.\nКлиент, 11:16:42 , Хорошо.", "a.txt")]
+    rows = [
+        ["P001", "аудиоролик", "Можно ли сделать аудиоролик?", "Запись ролика в студии не входит.", "a.txt",
+         "Про аудиофайл нет записи ролика в студии.", "Про аудиофайл нет запись ролика в студии", "уверенность=0.9; флаги: нет"],
+        ["P002", "уведомление", "Как я узнаю о выполнении?", "Вам придёт уведомление на почту.", "a.txt",
+         "Как я узнаю о выполнении?", "Вам придет уведомление на почту или вам позвонят.", "уверенность=0.8; флаги: нет"],
+    ]
+    s = Settings()
+    pkg, warns, stats = validate_citations(_pkg(rows), docs, drop_unverified=False, settings=s)
+    assert stats["aligned_answer_quotes"] >= 1
+    kept = pkg.tables["qa"].rows[0]
+    assert "записи ролика в студии" in kept[6]
+    assert "не найдена" not in kept[7]
+    pkg2, _, stats2 = validate_citations(_pkg(rows), docs, drop_unverified=True, settings=s)
+    assert stats2["dropped"] == 1 and len(pkg2.tables["qa"].rows) == 1
+

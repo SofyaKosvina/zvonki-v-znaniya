@@ -1,13 +1,26 @@
-"""V2 глобальные детерминированные шаги: дедупликация пар и проверка цитат по исходникам."""
+"""V3 глобальные детерминированные шаги: фильтр пар, дедупликация и проверка/выравнивание цитат."""
 from __future__ import annotations
 
 import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 
 from .config import Settings
 from .embeddings import Embedder, cosine, norm_text, text_similarity
 from .parser import FILES, Package, Table
 from .uploads import Document
+
+_TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9]+")
+_QUESTION_WORD_RE = re.compile(
+    r"\b(как|какой|какая|какое|какие|каком|какую|что|где|когда|почему|зачем|сколько|кто|чем|можно|"
+    r"может|можете|нужно|нужен|нужна|есть|будет|будут|входит|ли|откуда|куда)\b",
+    re.I,
+)
+_OPERATOR_PROMPT_RE = re.compile(
+    r"^(уточните|подскажите|скажите|назовите|продиктуйте|можете уточнить|уточните, пожалуйста)\b",
+    re.I,
+)
+_DECLARATIVE_START_RE = re.compile(r"^(я|мне|мы|нас|нам|просто|ну|вот|так|это|надо)\b", re.I)
 
 
 def _numbers(s: str) -> set[str]:
@@ -49,6 +62,43 @@ def _merge_notes(a: str, b: str) -> str:
     return f"{base}; флаги: {'; '.join(flags) if flags else 'нет'}"
 
 
+def pair_quality_ok(row: list[str]) -> bool:
+    """Отсеивает заведомо не-пары: встречные вопросы оператора и реплики-повествования вместо вопроса."""
+    r = list(row) + [""] * 8
+    q, a = str(r[2]).strip(), str(r[3]).strip()
+    if len(q) < 10 or len(a) < 2:
+        return False
+    if _OPERATOR_PROMPT_RE.search(a) or a.endswith("?"):
+        return False
+    ql = q.lower()
+    if "?" not in q:
+        if not _QUESTION_WORD_RE.search(ql):
+            return False
+        if _DECLARATIVE_START_RE.search(ql):
+            return False
+    return True
+
+
+def filter_pairs(pkg: Package) -> tuple[Package, list[str], dict]:
+    """Детерминированно отбрасывает пары, не похожие на осмысленный вопрос клиента с ответом оператора."""
+    rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
+    kept: list[list[str]] = []
+    dropped: list[str] = []
+    for raw in rows:
+        r = [str(c or "").strip() for c in (list(raw) + [""] * 8)[:8]]
+        if pair_quality_ok(r):
+            kept.append(r)
+        else:
+            dropped.append(r[2][:80])
+    warnings: list[str] = []
+    if dropped:
+        warnings.append(f"вопрос-ответ.csv: отфильтровано не-пар после map: {len(dropped)}")
+    tables = dict(pkg.tables)
+    tables["qa"] = Table(list(FILES["qa"][1]), kept)
+    stats = {"before": len(rows), "after": len(kept), "dropped": len(dropped), "examples": dropped[:5]}
+    return Package(tables=tables, warnings=list(pkg.warnings) + warnings), warnings, stats
+
+
 def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], dict]:
     """Точная и близкая дедупликация QA-пар (одинаковый вопрос и совместимый ответ).
 
@@ -58,7 +108,6 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
     warnings: list[str] = []
     before = len(qa)
 
-    # 1) точная дедупликация по (нормализованные тема, вопрос, ответ)
     exact: dict[tuple[str, str, str], list] = {}
     order: list[tuple[str, str, str]] = []
     for raw in qa:
@@ -77,7 +126,6 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
     rows = [exact[k] for k in order]
     exact_removed = before - len(rows)
 
-    # 2) близкие дубли: похожий вопрос + похожий ответ + одинаковые числа
     n = len(rows)
     near_removed = 0
     if n > 1:
@@ -120,7 +168,6 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
             merged_rows.append(rep)
         rows = merged_rows
 
-    # 3) перенумерация
     for i, r in enumerate(rows, start=1):
         r[0] = f"P{i:03d}"
     if exact_removed:
@@ -130,7 +177,9 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
     tables = dict(pkg.tables)
     tables["qa"] = Table(list(FILES["qa"][1]), rows)
     new_pkg = Package(tables=tables, warnings=list(pkg.warnings) + warnings)
-    return new_pkg, warnings, {"before": before, "after": len(rows), "exact_removed": exact_removed, "near_removed": near_removed}
+    return new_pkg, warnings, {
+        "before": before, "after": len(rows), "exact_removed": exact_removed, "near_removed": near_removed,
+    }
 
 
 def _norm_cite(s: str) -> str:
@@ -140,31 +189,104 @@ def _norm_cite(s: str) -> str:
 
 
 def _loose_cite(s: str) -> str:
-    """Более мягкая нормализация: без пунктуации и пробелов (для ASR-пунктуации)."""
+    """Более мягкая нормализация: без пунктуации и пробелов."""
     t = _norm_cite(s)
     return re.sub(r"[^\w]+", "", t)
+
+
+class _DocIndex:
+    """Токенизированный документ с координатами слов для быстрого выравнивания цитат."""
+
+    def __init__(self, name: str, text: str):
+        self.name = name
+        self.text = text
+        self.norm = _norm_cite(text)
+        self.loose = _loose_cite(text)
+        self.tokens: list[str] = []
+        self.spans: list[tuple[int, int]] = []
+        self.positions: dict[str, list[int]] = defaultdict(list)
+        for m in _TOKEN_RE.finditer(text):
+            tok = m.group(0).lower().replace("ё", "е")
+            idx = len(self.tokens)
+            self.tokens.append(tok)
+            self.spans.append((m.start(), m.end()))
+            self.positions[tok].append(idx)
+
+
+def _tokenize(text: str) -> list[str]:
+    """Нормализованные токены текста для выравнивания."""
+    return [m.group(0).lower().replace("ё", "е") for m in _TOKEN_RE.finditer(str(text or ""))]
+
+
+def align_quote_to_source(quote: str, index: _DocIndex) -> tuple[float, str]:
+    """Ищет в источнике ближайший по токенам фрагмент к цитате модели.
+
+    Возвращает (похожесть 0..1, найденный дословный фрагмент исходника).
+    Нужен для случая, когда модель пересказала/слегка исказила цитату, но факт в звонке есть.
+    """
+    q = _tokenize(quote)
+    m = len(q)
+    d = index.tokens
+    if m < 2 or not d:
+        return 0.0, ""
+    anchors: list[tuple[int, int, str, list[int]]] = []
+    seen: set[str] = set()
+    for qi, tok in enumerate(q):
+        if tok in seen:
+            continue
+        seen.add(tok)
+        pos = index.positions.get(tok)
+        if pos:
+            anchors.append((len(pos), qi, tok, pos))
+    if not anchors:
+        return 0.0, ""
+    anchors.sort(key=lambda x: x[0])
+    tried: set[int] = set()
+    best_score, best_text = 0.0, ""
+    dn = len(d)
+    for _freq, qi, _tok, poses in anchors[:4]:
+        for pos in poses[:8]:
+            base = pos - qi
+            for delta in (-1, 0, 1):
+                start = base + delta
+                if start < 0:
+                    start = 0
+                if start + m > dn:
+                    start = max(0, dn - m)
+                if start in tried:
+                    continue
+                tried.add(start)
+                win = d[start : start + m]
+                if not win:
+                    continue
+                r = SequenceMatcher(None, q, win, autojunk=False).ratio()
+                if r > best_score:
+                    s = index.spans[start][0]
+                    e = index.spans[start + len(win) - 1][1]
+                    best_score, best_text = r, index.text[s:e]
+        if best_score >= 0.9:
+            break
+    return best_score, best_text
 
 
 def validate_citations(
     pkg: Package,
     docs: list[Document],
     drop_unverified: bool = False,
+    settings: Settings | None = None,
 ) -> tuple[Package, list[str], dict]:
-    """Проверяет, что цитаты вопросов/ответов реально встречаются в указанном источнике.
-
-    Невалидные цитаты помечаются в примечаниях (или строка удаляется при drop_unverified).
-    """
+    """Проверяет цитаты по источникам; при небольшом расхождении выравнивает на реальный фрагмент исходника."""
     rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
-    doc_norm = {d.name: _norm_cite(d.text) for d in docs}
-    doc_loose = {d.name: _loose_cite(d.text) for d in docs}
-    names = sorted(doc_norm.keys(), key=len, reverse=True)
+    indexes = {d.name: _DocIndex(d.name, d.text) for d in docs}
+    names = sorted(indexes.keys(), key=len, reverse=True)
+    align_th = float(settings.v2_quote_align_threshold) if settings is not None else 0.72
+    q_align_th = float(settings.v2_question_align_threshold) if settings is not None else 0.62
 
     def resolve_docs(source: str) -> list[str]:
         src = str(source or "")
         found = [n for n in names if n in src]
         if found:
             return found
-        # иногда модель пишет имя без расширения/с «фрагмент» — ищем по основам
         low = src.lower()
         for n in names:
             stem = re.sub(r"\.txt$", "", n, flags=re.I)
@@ -172,24 +294,53 @@ def validate_citations(
                 found.append(n)
         return found[:5]
 
-    def in_docs(quote: str, names_found: list[str]) -> bool:
+    def check_exact(quote: str, targets: list[str]) -> bool:
         qn = _norm_cite(quote)
         if not qn:
             return False
         ql = _loose_cite(quote)
-        targets = names_found if names_found else list(doc_norm.keys())
         for nm in targets:
-            if qn in doc_norm[nm] or (ql and ql in doc_loose[nm]):
+            idx = indexes[nm]
+            if qn in idx.norm or (ql and ql in idx.loose):
                 return True
         return False
 
+    def check_or_align(quote: str, targets: list[str], threshold: float) -> tuple[bool, str]:
+        if check_exact(quote, targets):
+            return True, str(quote or "").strip()
+        best_score, best_text = 0.0, ""
+        for nm in targets:
+            score, matched = align_quote_to_source(quote, indexes[nm])
+            if score > best_score:
+                best_score, best_text = score, matched
+            if best_score >= threshold:
+                break
+        if best_score >= threshold and best_text:
+            return True, best_text[:300].strip()
+        return False, str(quote or "").strip()
+
     kept: list[list[str]] = []
-    bad_q = bad_a = dropped = 0
+    bad_q = bad_a = dropped = aligned_q = aligned_a = 0
     for raw in rows:
         r = [str(c or "").strip() for c in (list(raw) + [""] * 8)[:8]]
         found = resolve_docs(r[4])
-        q_ok = in_docs(r[5], found)
-        a_ok = in_docs(r[6], found)
+        targets = found if found else names
+        q_exact = check_exact(r[5], targets)
+        a_exact = check_exact(r[6], targets)
+        if q_exact:
+            q_ok, q_val = True, r[5]
+        else:
+            q_ok, q_val = check_or_align(r[5], targets, q_align_th)
+            if q_ok:
+                aligned_q += 1
+                r[5] = q_val
+        if a_exact:
+            a_ok, a_val = True, r[6]
+        else:
+            a_ok, a_val = check_or_align(r[6], targets, align_th)
+            if a_ok:
+                aligned_a += 1
+                r[6] = a_val
         if not q_ok:
             bad_q += 1
             r[7] = _merge_notes(r[7], "уверенность=0.8; флаги: цитата_вопроса не найдена в источнике")
@@ -203,6 +354,8 @@ def validate_citations(
     for i, r in enumerate(kept, start=1):
         r[0] = f"P{i:03d}"
     warnings: list[str] = []
+    if aligned_q or aligned_a:
+        warnings.append(f"вопрос-ответ.csv: выровнено цитат по источнику (вопрос/ответ): {aligned_q}/{aligned_a}")
     if bad_q:
         warnings.append(f"вопрос-ответ.csv: цитата вопроса не найдена в источнике: {bad_q} строк")
     if bad_a:
@@ -214,6 +367,8 @@ def validate_citations(
     return Package(tables=tables, warnings=list(pkg.warnings) + warnings), warnings, {
         "bad_question_quotes": bad_q,
         "bad_answer_quotes": bad_a,
+        "aligned_question_quotes": aligned_q,
+        "aligned_answer_quotes": aligned_a,
         "dropped": dropped,
         "kept": len(kept),
     }

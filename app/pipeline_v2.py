@@ -26,7 +26,7 @@ from .themes import consolidate_themes
 from .uploads import Document
 from .v2_contradictions import find_contradictions_v2
 from .v2_extract import V2ParseError, extract_pairs_v2
-from .v2_global import dedupe_pairs, validate_citations
+from .v2_global import dedupe_pairs, filter_pairs, validate_citations
 from .v2_recommendations import generate_recommendations_v2
 from .validator import sanitize_package
 
@@ -249,22 +249,31 @@ def _run_v2(job_id: str) -> dict:
         raw_pairs = len(merged.tables["qa"].rows)
         global_errors = 0
 
+        # 0) фильтр заведомо не-пар (встречные вопросы оператора, повествование вместо вопроса)
+        merged, filter_warns, filter_stats = filter_pairs(merged)
+        warnings_all.extend(filter_warns)
+        log_line(
+            f"v3 пары: извлечено {raw_pairs}, отфильтровано не-пар {filter_stats['dropped']} "
+            f"(примеры: {filter_stats['examples'][:3]})"
+        )
+
         # 1) детерминированная дедупликация пар (без LLM)
         merged, dedupe_warns, dedupe_stats = dedupe_pairs(merged, settings)
         warnings_all.extend(dedupe_warns)
         log_line(
-            f"v2 пары: извлечено {raw_pairs}, после дедупликации {len(merged.tables['qa'].rows)} "
+            f"v3 пары: после фильтра {filter_stats['after']}, после дедупликации {len(merged.tables['qa'].rows)} "
             f"(точных дублей: {dedupe_stats['exact_removed']}, близких: {dedupe_stats['near_removed']})"
         )
         _update_progress(job_id, 73, last_progress)
 
-        # 2) проверка цитат по исходным расшифровкам
+        # 2) проверка цитат по исходным расшифровкам (с выравниванием слегка искажённых цитат)
         merged, cite_warns, cite_stats = validate_citations(
-            merged, docs, drop_unverified=settings.v2_drop_unverified_quotes
+            merged, docs, drop_unverified=settings.v2_drop_unverified_quotes, settings=settings
         )
         warnings_all.extend(cite_warns)
         log_line(
-            f"v2 цитаты: проверено пар {len(merged.tables['qa'].rows) + cite_stats['dropped']}, "
+            f"v3 цитаты: проверено пар {len(merged.tables['qa'].rows) + cite_stats['dropped']}, "
+            f"выровнено (вопрос/ответ): {cite_stats.get('aligned_question_quotes', 0)}/{cite_stats.get('aligned_answer_quotes', 0)}, "
             f"не найдена цитата вопроса: {cite_stats['bad_question_quotes']}, ответа: {cite_stats['bad_answer_quotes']}, "
             f"удалено строк: {cite_stats['dropped']}"
         )
@@ -367,7 +376,7 @@ def _run_v2(job_id: str) -> dict:
         for r in contrad:
             by_type[r[8]] = by_type.get(r[8], 0) + 1
         job_stats = {
-            "pipeline": "v2",
+            "pipeline": settings.pipeline_mode,
             "files_uploaded": stats.files_uploaded,
             "docs": stats.docs_total,
             "duplicates": stats.duplicates,
@@ -386,6 +395,7 @@ def _run_v2(job_id: str) -> dict:
             "warnings": warnings_all[:50],
             "v2": {
                 "raw_pairs": raw_pairs,
+                "filter": filter_stats,
                 "dedupe": dedupe_stats,
                 "citations": cite_stats,
                 "contradictions": con_stats if "con_stats" in locals() else {},
