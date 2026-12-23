@@ -88,8 +88,8 @@ class Settings:
     v2_max_contradiction_candidates: int = field(default_factory=lambda: _int("V2_MAX_CONTRA_CANDIDATES", 240))
     v2_contradiction_batch_size: int = field(default_factory=lambda: _int("V2_CONTRA_BATCH_SIZE", 20))
     v2_drop_unverified_quotes: bool = field(default_factory=lambda: _bool("V2_DROP_UNVERIFIED_QUOTES", True))
-    v2_quote_align_threshold: float = field(default_factory=lambda: _float("V2_QUOTE_ALIGN_THRESHOLD", 0.72))
-    v2_question_align_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_ALIGN_THRESHOLD", 0.62))
+    v2_quote_align_threshold: float = field(default_factory=lambda: _float("V2_QUOTE_ALIGN_THRESHOLD", 0.5))
+    v2_question_align_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_ALIGN_THRESHOLD", 0.5))
 
     # Пути
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))))

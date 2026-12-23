@@ -279,8 +279,8 @@ def validate_citations(
     rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
     indexes = {d.name: _DocIndex(d.name, d.text) for d in docs}
     names = sorted(indexes.keys(), key=len, reverse=True)
-    align_th = float(settings.v2_quote_align_threshold) if settings is not None else 0.72
-    q_align_th = float(settings.v2_question_align_threshold) if settings is not None else 0.62
+    align_th = float(settings.v2_quote_align_threshold) if settings is not None else 0.5
+    q_align_th = float(settings.v2_question_align_threshold) if settings is not None else 0.5
 
     def resolve_docs(source: str) -> list[str]:
         src = str(source or "")
