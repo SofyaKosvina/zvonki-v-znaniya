@@ -17,6 +17,7 @@ from .helpers import FakeLLM
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "pipeline_mode", "legacy")
     monkeypatch.setattr(settings, "batch_doc_tokens", 20000)
     monkeypatch.setattr(settings, "merge_input_tokens", 14000)
     db.init_db()

@@ -8,12 +8,15 @@ from fastapi.testclient import TestClient
 from app import pipeline
 from app.config import settings
 
-from .helpers import FakeLLM
+from .helpers import FakeV2LLM
 
 
 def test_api_job_lifecycle(tmp_path, monkeypatch):
+    from app import pipeline_v2
+
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(pipeline, "LLMClient", lambda s: FakeLLM())
+    monkeypatch.setattr(settings, "pipeline_mode", "v2")
+    monkeypatch.setattr(pipeline_v2, "LLMClient", lambda s: FakeV2LLM())
 
     from app.main import app
 

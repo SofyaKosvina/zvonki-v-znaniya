@@ -26,6 +26,27 @@ def _float(name: str, default: float) -> float:
         return default
 
 
+def _bool(name: str, default: bool) -> bool:
+    """Читает булеву настройку из переменной окружения (1/true/yes)."""
+    v = os.getenv(name)
+    if v in (None, ""):
+        return default
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _opt_int(name: str, default: int | None) -> int | None:
+    """Читает целочисленную настройку, допускающую пустое значение (None)."""
+    v = os.getenv(name)
+    if v is None:
+        return default
+    if str(v).strip() == "":
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        return default
+
+
 @dataclass
 class Settings:
     # LLM / vLLM
@@ -40,6 +61,7 @@ class Settings:
     map_concurrency: int = field(default_factory=lambda: max(1, _int("MAP_CONCURRENCY", 3)))
     reduce_concurrency: int = field(default_factory=lambda: max(1, _int("REDUCE_CONCURRENCY", 2)))
     reduce_mode: str = field(default_factory=lambda: (os.getenv("REDUCE_MODE", "full") or "full").strip().lower())
+    pipeline_mode: str = field(default_factory=lambda: (os.getenv("PIPELINE_MODE", "v3") or "v3").strip().lower())
     decision_max_tokens: int = field(default_factory=lambda: _int("DECISION_MAX_TOKENS", 8000))
     recommendations_max: int = field(default_factory=lambda: max(1, _int("RECOMMENDATIONS_MAX", 25)))
     recommendations_group_size: int = field(
@@ -50,7 +72,28 @@ class Settings:
     llm_max_retries: int = field(default_factory=lambda: _int("LLM_MAX_RETRIES", 3))
     repair_attempts: int = field(default_factory=lambda: _int("REPAIR_ATTEMPTS", 2))
     max_split_depth: int = field(default_factory=lambda: _int("MAX_SPLIT_DEPTH", 3))
-    temperature: float = field(default_factory=lambda: _float("LLM_TEMPERATURE", 0.2))
+    temperature: float = field(default_factory=lambda: _float("LLM_TEMPERATURE", 0.0))
+    seed: int | None = field(default_factory=lambda: _opt_int("LLM_SEED", 42))
+    json_mode: bool = field(default_factory=lambda: _bool("LLM_JSON_MODE", True))
+
+    # V2: пороги глобального слоя
+    v2_question_sim_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_SIM_THRESHOLD", 0.86))
+    v2_answer_sim_threshold: float = field(default_factory=lambda: _float("V2_ANSWER_SIM_THRESHOLD", 0.78))
+    v2_contradiction_question_threshold: float = field(
+        default_factory=lambda: _float("V2_CONTRA_QUESTION_THRESHOLD", 0.80)
+    )
+    v2_contradiction_answer_threshold: float = field(
+        default_factory=lambda: _float("V2_CONTRA_ANSWER_THRESHOLD", 0.80)
+    )
+    v2_max_contradiction_candidates: int = field(default_factory=lambda: _int("V2_MAX_CONTRA_CANDIDATES", 240))
+    v2_contradiction_batch_size: int = field(default_factory=lambda: _int("V2_CONTRA_BATCH_SIZE", 20))
+    v2_drop_unverified_quotes: bool = field(default_factory=lambda: _bool("V2_DROP_UNVERIFIED_QUOTES", True))
+    v2_quote_align_threshold: float = field(default_factory=lambda: _float("V2_QUOTE_ALIGN_THRESHOLD", 0.5))
+    v2_question_align_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_ALIGN_THRESHOLD", 0.5))
+    v2_quote_policy: str = field(default_factory=lambda: (os.getenv("V2_QUOTE_POLICY", "grounded") or "grounded").strip().lower())
+    v2_grounding_min: float = field(default_factory=lambda: _float("V2_GROUNDING_MIN", 0.55))
+    v2_supplement_pass: bool = field(default_factory=lambda: _bool("V2_SUPPLEMENT_PASS", True))
+    v2_supplement_max_pairs: int = field(default_factory=lambda: max(1, _int("V2_SUPPLEMENT_MAX_PAIRS", 2)))
 
     # Пути
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))))
