@@ -122,6 +122,9 @@ def _run_v2(job_id: str) -> dict:
         fragments_count = sum(
             1 for b in batches for (label, _base, _t) in b.fragments if "фрагмент" in label
         )
+        batch_docs: dict[int, list[str]] = {
+            b.index: sorted({base for _label, base, _t in b.fragments}) for b in batches
+        }
 
         results: list[tuple[int, Package]] = []
         warnings_all: list[str] = []
@@ -178,7 +181,7 @@ def _run_v2(job_id: str) -> dict:
                         try:
                             saved = json.loads(parsed_path.read_text(encoding="utf-8"))
                             pkg = Package.from_dict(saved["package"])
-                            results.append((next_seq, pkg))
+                            results.append((next_seq, pkg, item["part_i"]))
                             next_seq += 1
                             warnings_all.extend(saved.get("warnings", []))
                             record_progress(int(saved.get("tokens", item["tokens"])))
@@ -213,7 +216,7 @@ def _run_v2(job_id: str) -> dict:
                             ),
                             encoding="utf-8",
                         )
-                        results.append((seq, pkg))
+                        results.append((seq, pkg, item["part_i"]))
                         warnings_all.extend(warns)
                         metrics.BATCHES_TOTAL.labels(stage="map", status="ok").inc()
                         record_progress(item["tokens"])
@@ -241,7 +244,72 @@ def _run_v2(job_id: str) -> dict:
                         attempted_tokens = total_tokens
                         _update_progress(job_id, 70, last_progress)
 
-        packages = [pkg for _seq, pkg in sorted(results, key=lambda x: x[0])]
+        sorted_results = sorted(results, key=lambda x: x[0])
+        packages = [pkg for _seq, pkg, _part in sorted_results]
+
+        # Общий fallback: если в смешанном батче часть документов не дала ни одной пары — пробуем каждый такой документ отдельно
+        doc_names = sorted([d.name for d in docs], key=len, reverse=True)
+
+        def _doc_of_source(src: str) -> str:
+            s = str(src or "")
+            for nm in doc_names:
+                if nm in s:
+                    return nm
+            return ""
+
+        docs_with_pairs: set[str] = set()
+        for pkg in packages:
+            for r in (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows:
+                if len(r) > 4:
+                    dn = _doc_of_source(r[4])
+                    if dn:
+                        docs_with_pairs.add(dn)
+        retry_docs: list[str] = []
+        seen_retry: set[str] = set()
+        tokens_by_name = {d.name: tok for d, tok in zip(docs, doc_tokens)}
+        for _seq, _pkg, part_i in sorted_results:
+            names_in_batch = batch_docs.get(part_i, [])
+            if len(names_in_batch) <= 1:
+                continue
+            for nm in names_in_batch:
+                if nm in docs_with_pairs or nm in seen_retry:
+                    continue
+                if tokens_by_name.get(nm, 10**9) <= settings.batch_doc_tokens:
+                    seen_retry.add(nm)
+                    retry_docs.append(nm)
+        retry_stats = {"candidates": retry_docs, "recovered_docs": 0, "added_pairs": 0}
+        if retry_docs:
+            log_line(f"v3 retry отдельных документов из смешанных батчей: {retry_docs}")
+            docs_by_name = {d.name: d for d in docs}
+            retry_items = []
+            for k, nm in enumerate(retry_docs):
+                d = docs_by_name[nm]
+                block = f"=== ЗВОНОК: {d.name} ===\n{d.text}\n=== КОНЕЦ ЗВОНКА ==="
+                retry_items.append({"ckpt": f"retry_{k:02d}", "part_i": n_initial + k + 1,
+                                    "text": block, "tokens": tokens_by_name.get(nm, 0), "depth": 0})
+            max_retry_conc = max(1, min(settings.map_concurrency, len(retry_items)))
+            with ThreadPoolExecutor(max_workers=max_retry_conc, thread_name_prefix="map-v3-retry") as rpool:
+                rfuts = {rpool.submit(_process_map_item_v2, llm, it, system_prompt, n_initial, settings): it
+                         for it in retry_items}
+                for rfut in rfuts:
+                    it = rfuts[rfut]
+                    try:
+                        out = rfut.result()
+                    except Exception as exc:
+                        log_line(f"retry {it['ckpt']} error: {exc}")
+                        continue
+                    if out.get("kind") == "ok":
+                        pkg = out["pkg"]
+                        qa_rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
+                        metrics.BATCHES_TOTAL.labels(stage="map", status="retry").inc()
+                        if qa_rows:
+                            retry_stats["recovered_docs"] += 1
+                            retry_stats["added_pairs"] += len(qa_rows)
+                            packages.append(pkg)
+                            warnings_all.extend(out.get("warnings", []))
+                    else:
+                        log_line(f"retry {it['ckpt']} failed: {out.get('kind')}")
+
         if not packages:
             raise PipelineError("ни один батч не удалось обработать")
 
@@ -396,6 +464,7 @@ def _run_v2(job_id: str) -> dict:
             "warnings": warnings_all[:50],
             "v2": {
                 "raw_pairs": raw_pairs,
+                "retry": retry_stats,
                 "filter": filter_stats,
                 "dedupe": dedupe_stats,
                 "citations": cite_stats,

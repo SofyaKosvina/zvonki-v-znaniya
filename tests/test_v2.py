@@ -256,3 +256,51 @@ def test_v3_alignment_recovers_paraphrased_quote_and_rejects_fabricated():
     pkg2, _, stats2 = validate_citations(_pkg(rows), docs, drop_unverified=True, settings=s)
     assert stats2["dropped"] == 1 and len(pkg2.tables["qa"].rows) == 1
 
+def test_v3_map_retry_recovers_doc_missed_in_mixed_batch(tmp_path, monkeypatch):
+    from app import db, pipeline_v2
+    from app.llm import ChatResult
+    from app.pipeline import job_dir
+    from app.uploads import ingest_uploads
+    from .helpers import FakeV2LLM
+
+    class MixedBatchFake(FakeV2LLM):
+        def chat(self, messages, *, max_tokens=None, temperature=None, stage="map", json_mode=False):
+            system = messages[0]["content"]
+            user = messages[-1]["content"]
+            if "Извлеки из них содержательные пары" in system:
+                blocks = __import__("re").findall(r"=== ЗВОНОК: (.+?) ===\n(.*?)\n=== КОНЕЦ ЗВОНКА ===", user, flags=__import__("re").S)
+                if len(blocks) > 1:
+                    # имитируем пропуск всех блоков в смешанном батче
+                    return ChatResult(text=json.dumps({"pairs": []}, ensure_ascii=False), prompt_tokens=10, completion_tokens=5)
+                label, text = blocks[0]
+                quote = text.strip()[:120]
+                out = {"pairs": [{
+                    "тема": "Оплата", "вопрос": f"Вопрос из {label}?", "ответ": f"Ответ по {label}.",
+                    "источник": label, "цитата_вопроса": quote, "цитата_ответа": quote,
+                    "уверенность": 0.9, "флаги": [],
+                }]}
+                return ChatResult(text=json.dumps(out, ensure_ascii=False), prompt_tokens=10, completion_tokens=20)
+            return super().chat(messages, max_tokens=max_tokens, temperature=temperature, stage=stage, json_mode=json_mode)
+
+    settings = pipeline_v2.settings
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "pipeline_mode", "v3")
+    monkeypatch.setattr(settings, "batch_doc_tokens", 20000)
+    monkeypatch.setattr(settings, "reduce_concurrency", 1)
+    monkeypatch.setattr(pipeline_v2, "LLMClient", lambda s: MixedBatchFake())
+    db.init_db()
+    job_id = "v3retry"
+    jdir = job_dir(job_id)
+    jdir.mkdir(parents=True, exist_ok=True)
+    items = [
+        {"filename": "call_1.txt", "data": "Клиент: Как пополнить счёт? Оператор: В личном кабинете.".encode(), "too_large": False},
+        {"filename": "call_2.txt", "data": "Клиент: Когда включат связь? Оператор: В течение пяти минут.".encode(), "too_large": False},
+    ]
+    res = ingest_uploads(items, jdir, settings)
+    meta = {"docs": [{"name": d.name, "stored": d.stored} for d in res.docs], "stats": res.stats}
+    db.create_job(job_id, meta)
+    stats = pipeline_v2._run_v2(job_id)
+    assert stats["pairs"] == 2
+    assert stats["v2"]["retry"]["recovered_docs"] == 2
+    assert stats["v2"]["retry"]["added_pairs"] == 2
+
