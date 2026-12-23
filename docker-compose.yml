@@ -82,6 +82,7 @@ services:
       V2_QUOTE_POLICY: ${V2_QUOTE_POLICY:-grounded}
       V2_GROUNDING_MIN: ${V2_GROUNDING_MIN:-0.55}
       V2_SUPPLEMENT_PASS: ${V2_SUPPLEMENT_PASS:-true}
+      V2_SUPPLEMENT_MAX_PAIRS: ${V2_SUPPLEMENT_MAX_PAIRS:-2}
       PRICE_PER_HOUR_RUB: ${PRICE_PER_HOUR_RUB:-212.54}
     volumes:
       - app_data:/data

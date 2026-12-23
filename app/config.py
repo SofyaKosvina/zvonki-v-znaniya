@@ -93,6 +93,7 @@ class Settings:
     v2_quote_policy: str = field(default_factory=lambda: (os.getenv("V2_QUOTE_POLICY", "grounded") or "grounded").strip().lower())
     v2_grounding_min: float = field(default_factory=lambda: _float("V2_GROUNDING_MIN", 0.55))
     v2_supplement_pass: bool = field(default_factory=lambda: _bool("V2_SUPPLEMENT_PASS", True))
+    v2_supplement_max_pairs: int = field(default_factory=lambda: max(1, _int("V2_SUPPLEMENT_MAX_PAIRS", 2)))
 
     # Пути
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))))

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import traceback
 from collections import deque
@@ -361,8 +362,19 @@ def _run_v2(job_id: str) -> dict:
                         continue
                     supplement_stats["batches"] += 1
                     if pkg is not None:
-                        qa_rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
+                        qa_rows = [list(r) for r in (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows]
+
+                        def _conf(row):
+                            m = re.search(r"уверенность=([0-9.]+)", str(row[7] if len(row) > 7 else ""))
+                            return float(m.group(1)) if m else 0.8
+
                         if qa_rows:
+                            limit = max(1, int(settings.v2_supplement_max_pairs))
+                            qa_rows.sort(key=lambda r: (-_conf(r), -len(str(r[3] if len(r) > 3 else ""))))
+                            qa_rows = qa_rows[:limit]
+                            tables = dict(pkg.tables)
+                            tables["qa"] = Table(list(FILES["qa"][1]), qa_rows)
+                            pkg = Package(tables=tables, warnings=list(pkg.warnings))
                             supplement_stats["added_pairs"] += len(qa_rows)
                             packages.append(pkg)
                             metrics.BATCHES_TOTAL.labels(stage="map_supplement", status="ok").inc()
