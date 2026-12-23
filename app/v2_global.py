@@ -161,9 +161,15 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
         ath = max(0.5, min(0.99, settings.v2_answer_sim_threshold))
         for i in range(n):
             for j in range(i + 1, n):
-                if cosine(embs[i], embs[j]) < qth:
+                qsim = cosine(embs[i], embs[j])
+                if qsim < qth:
                     continue
-                if text_similarity(rows[i][3], rows[j][3]) < ath:
+                asim = text_similarity(rows[i][3], rows[j][3])
+                # при почти одинаковом вопросе мягче склеиваем близкие ответы-пересказы
+                if qsim >= 0.94:
+                    if asim < 0.55:
+                        continue
+                elif asim < ath:
                     continue
                 if _numbers(rows[i][3]) != _numbers(rows[j][3]):
                     continue
@@ -176,8 +182,12 @@ def dedupe_pairs(pkg: Package, settings: Settings) -> tuple[Package, list[str], 
         merged_rows: list[list] = []
         for root in sorted(groups, key=lambda r: min(groups[r])):
             idxs = groups[root]
-            rep = rows[idxs[0]]
-            for k in idxs[1:]:
+            # представитель — самая полная формулировка ответа
+            rep_idx = max(idxs, key=lambda k: (len(rows[k][3]), len(rows[k][6]), -k))
+            rep = rows[rep_idx]
+            for k in idxs:
+                if k == rep_idx:
+                    continue
                 other = rows[k]
                 rep[4] = _merge_sources(rep[4], other[4])
                 rep[5] = _merge_quotes(rep[5], other[5])
