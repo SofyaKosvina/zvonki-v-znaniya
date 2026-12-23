@@ -25,6 +25,24 @@ _STOP = {
 }
 
 
+_RU_ENDINGS = sorted([
+    "иями", "ями", "ами", "ого", "его", "ому", "ему", "ыми", "ими", "остью", "ость", "ание", "ения",
+    "ией", "ию", "ия", "ие", "ый", "ий", "ой", "ей", "ая", "яя", "ое", "ее", "ые", "ие", "ую", "юю",
+    "ах", "ях", "ов", "ев", "ам", "ям", "ом", "ем", "а", "я", "о", "е", "ы", "и", "у", "ю", "ь",
+], key=len, reverse=True)
+
+
+def stem_word(w: str) -> str:
+    """Простой стеммер для русских слов: отрезает частые окончания (для сопоставления форм)."""
+    w = str(w or "")
+    if len(w) <= 4:
+        return w
+    for suf in _RU_ENDINGS:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            return w[: -len(suf)]
+    return w
+
+
 def norm_text(s: str) -> str:
     """Нормализует текст: регистр, ё→е, пунктуация, пробелы."""
     t = str(s or "").lower().replace("ё", "е")
@@ -33,8 +51,13 @@ def norm_text(s: str) -> str:
 
 
 def tokens(s: str) -> list[str]:
-    """Слова значимых частей речи (без стоп-слов)."""
-    out = [w for w in _WORD_RE.findall(norm_text(s)) if len(w) > 1 and w not in _STOP]
+    """Слова значимых частей речи (без стоп-слов), в стеммированном виде."""
+    out = []
+    for w in _WORD_RE.findall(norm_text(s)):
+        if len(w) > 1 and w not in _STOP:
+            st = stem_word(w)
+            if st not in _STOP and len(st) > 1:
+                out.append(st)
     return out
 
 

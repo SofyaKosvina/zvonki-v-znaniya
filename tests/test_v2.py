@@ -80,14 +80,15 @@ def test_v2_dedupe_and_citations():
     assert "a.txt (10:00)" in merged[4] and "a.txt (10:01)" in merged[4]
     assert dstats["exact_removed"] == 1
 
-    pkg3, cwarns, cstats = validate_citations(pkg2, docs)
+    strict = Settings(v2_quote_policy="strict")
+    pkg3, cwarns, cstats = validate_citations(pkg2, docs, settings=strict)
     assert cstats["bad_question_quotes"] == 1
     assert cstats["bad_answer_quotes"] == 0
     bad_row = [r for r in pkg3.tables["qa"].rows if r[4].startswith("b.txt")][0]
     assert "цитата_вопроса не найдена" in bad_row[7]
     assert any("цитата вопроса не найдена" in w for w in cwarns)
 
-    pkg4, cwarns4, cstats4 = validate_citations(pkg2, docs, drop_unverified=True)
+    pkg4, cwarns4, cstats4 = validate_citations(pkg2, docs, drop_unverified=True, settings=strict)
     assert cstats4["dropped"] == 1 and cstats4["kept"] == 1
     assert all(not r[4].startswith("b.txt") for r in pkg4.tables["qa"].rows)
     assert any("удалено строк с неподтверждёнными цитатами" in w for w in cwarns4)

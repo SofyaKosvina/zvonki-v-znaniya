@@ -6,7 +6,7 @@ from collections import defaultdict
 from difflib import SequenceMatcher
 
 from .config import Settings
-from .embeddings import Embedder, cosine, norm_text, text_similarity
+from .embeddings import Embedder, cosine, norm_text, text_similarity, tokens as stem_tokens
 from .parser import FILES, Package, Table
 from .uploads import Document
 
@@ -21,6 +21,13 @@ _OPERATOR_PROMPT_RE = re.compile(
     re.I,
 )
 _DECLARATIVE_START_RE = re.compile(r"^(я|мне|мы|нас|нам|просто|ну|вот|так|это|надо)\b", re.I)
+_STATUS_ANSWER_RE = re.compile(
+    r"(находится в работе|в работе у|заявк\w* .*в работе|обращени\w* .*в работе|передал\w* обращени|"
+    r"менеджер\w* .*перезвон|перезвон\w*|не могу (сказать|назвать|предоставить|ответить)|уточню|"
+    r"ожидайте звонка|свяж(ется|утся) с вами|в течение .* (дн|час))",
+    re.I,
+)
+_STATUS_Q_RE = re.compile(r"(когда|статус|в работе|сроки|почему так долго|заявк|обращени|перезвон)", re.I)
 
 
 def _numbers(s: str) -> set[str]:
@@ -76,6 +83,9 @@ def pair_quality_ok(row: list[str]) -> bool:
             return False
         if _DECLARATIVE_START_RE.search(ql):
             return False
+    # статусные ответы-обещания из жалоб («заявка в работе», «менеджер перезвонит») — не знания о продукте
+    if _STATUS_ANSWER_RE.search(a) and _STATUS_Q_RE.search(q):
+        return False
     return True
 
 
@@ -205,6 +215,7 @@ class _DocIndex:
         self.tokens: list[str] = []
         self.spans: list[tuple[int, int]] = []
         self.positions: dict[str, list[int]] = defaultdict(list)
+        self.stemmed = set(stem_tokens(text))
         for m in _TOKEN_RE.finditer(text):
             tok = m.group(0).lower().replace("ё", "е")
             idx = len(self.tokens)
@@ -281,6 +292,8 @@ def validate_citations(
     names = sorted(indexes.keys(), key=len, reverse=True)
     align_th = float(settings.v2_quote_align_threshold) if settings is not None else 0.5
     q_align_th = float(settings.v2_question_align_threshold) if settings is not None else 0.5
+    policy = getattr(settings, "v2_quote_policy", "grounded") if settings is not None else "grounded"
+    grounding_min = float(getattr(settings, "v2_grounding_min", 0.55)) if settings is not None else 0.55
 
     def resolve_docs(source: str) -> list[str]:
         src = str(source or "")
@@ -319,8 +332,21 @@ def validate_citations(
             return True, best_text[:300].strip()
         return False, str(quote or "").strip()
 
+    def grounding_coverage(text: str, targets: list[str]) -> float:
+        ans = set(stem_tokens(text))
+        if not ans:
+            return 0.0
+        best = 0.0
+        for nm in targets:
+            doc_set = indexes[nm].stemmed
+            # значимые слова ответа, встречающиеся в документе (по основам слов)
+            cov = len(ans & doc_set) / len(ans)
+            if cov > best:
+                best = cov
+        return best
+
     kept: list[list[str]] = []
-    bad_q = bad_a = dropped = aligned_q = aligned_a = 0
+    bad_q = bad_a = dropped = aligned_q = aligned_a = grounded_q = grounded_a = 0
     for raw in rows:
         r = [str(c or "").strip() for c in (list(raw) + [""] * 8)[:8]]
         found = resolve_docs(r[4])
@@ -334,6 +360,11 @@ def validate_citations(
             if q_ok:
                 aligned_q += 1
                 r[5] = q_val
+            elif policy == "grounded" and grounding_coverage(r[2], targets) >= grounding_min:
+                # вопрос реконструирован, но тема/слова вопроса подтверждаются текстом
+                q_ok = True
+                grounded_q += 1
+                r[7] = _merge_notes(r[7], "уверенность=0.8; флаги: цитата_вопроса сводная")
         if a_exact:
             a_ok, a_val = True, r[6]
         else:
@@ -341,6 +372,18 @@ def validate_citations(
             if a_ok:
                 aligned_a += 1
                 r[6] = a_val
+            elif policy == "grounded" and grounding_coverage(r[3], targets) >= grounding_min:
+                # ответ — синтез/пересказ по источнику: проверяем опору по словам/числам
+                a_ok = True
+                grounded_a += 1
+                best_score, best_text = 0.0, ""
+                for nm in targets:
+                    sc, mt = align_quote_to_source(r[6], indexes[nm])
+                    if sc > best_score:
+                        best_score, best_text = sc, mt
+                if best_text:
+                    r[6] = best_text[:300].strip()
+                r[7] = _merge_notes(r[7], "уверенность=0.8; флаги: цитата_ответа сводная")
         if not q_ok:
             bad_q += 1
             r[7] = _merge_notes(r[7], "уверенность=0.8; флаги: цитата_вопроса не найдена в источнике")
@@ -369,6 +412,8 @@ def validate_citations(
         "bad_answer_quotes": bad_a,
         "aligned_question_quotes": aligned_q,
         "aligned_answer_quotes": aligned_a,
+        "grounded_question_quotes": grounded_q,
+        "grounded_answer_quotes": grounded_a,
         "dropped": dropped,
         "kept": len(kept),
     }

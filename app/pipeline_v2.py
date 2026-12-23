@@ -274,6 +274,7 @@ def _run_v2(job_id: str) -> dict:
         log_line(
             f"v3 цитаты: проверено пар {len(merged.tables['qa'].rows) + cite_stats['dropped']}, "
             f"выровнено (вопрос/ответ): {cite_stats.get('aligned_question_quotes', 0)}/{cite_stats.get('aligned_answer_quotes', 0)}, "
+            f"подтверждено по смыслу: {cite_stats.get('grounded_question_quotes', 0)}/{cite_stats.get('grounded_answer_quotes', 0)}, "
             f"не найдена цитата вопроса: {cite_stats['bad_question_quotes']}, ответа: {cite_stats['bad_answer_quotes']}, "
             f"удалено строк: {cite_stats['dropped']}"
         )

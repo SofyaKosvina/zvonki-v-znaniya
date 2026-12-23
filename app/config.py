@@ -90,6 +90,8 @@ class Settings:
     v2_drop_unverified_quotes: bool = field(default_factory=lambda: _bool("V2_DROP_UNVERIFIED_QUOTES", True))
     v2_quote_align_threshold: float = field(default_factory=lambda: _float("V2_QUOTE_ALIGN_THRESHOLD", 0.5))
     v2_question_align_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_ALIGN_THRESHOLD", 0.5))
+    v2_quote_policy: str = field(default_factory=lambda: (os.getenv("V2_QUOTE_POLICY", "grounded") or "grounded").strip().lower())
+    v2_grounding_min: float = field(default_factory=lambda: _float("V2_GROUNDING_MIN", 0.55))
 
     # Пути
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))))
