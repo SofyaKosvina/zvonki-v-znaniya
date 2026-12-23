@@ -275,7 +275,7 @@ def test_v3_map_retry_recovers_doc_missed_in_mixed_batch(tmp_path, monkeypatch):
                 label, text = blocks[0]
                 quote = text.strip()[:120]
                 out = {"pairs": [{
-                    "тема": "Оплата", "вопрос": f"Вопрос из {label}?", "ответ": f"Ответ по {label}.",
+                    "тема": "Оплата", "вопрос": f"Можно ли получить ответ из {label}?", "ответ": f"Ответ по {label}.",
                     "источник": label, "цитата_вопроса": quote, "цитата_ответа": quote,
                     "уверенность": 0.9, "флаги": [],
                 }]}

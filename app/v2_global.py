@@ -28,6 +28,12 @@ _STATUS_ANSWER_RE = re.compile(
     re.I,
 )
 _STATUS_Q_RE = re.compile(r"(когда|статус|в работе|сроки|почему так долго|заявк|обращени|перезвон)", re.I)
+_NO_KNOWLEDGE_ANSWER_RE = re.compile(
+    r"(не могу (предоставить|пояснить|сказать|ответить|назвать|подсказать)|"
+    r"лучше уточнить|уточнить (у|с) |вам перезвон|перезвонит|только через менеджера|"
+    r"нет доступа к включению|передам запрос|передала ваш запрос|менеджер свяжется)",
+    re.I,
+)
 
 
 def _numbers(s: str) -> set[str]:
@@ -78,11 +84,14 @@ def pair_quality_ok(row: list[str]) -> bool:
     if _OPERATOR_PROMPT_RE.search(a) or a.endswith("?"):
         return False
     ql = q.lower()
-    if "?" not in q:
-        if not _QUESTION_WORD_RE.search(ql):
-            return False
-        if _DECLARATIVE_START_RE.search(ql):
-            return False
+    # вопрос должен содержать вопросительное слово (отсекает «Нам пока это не актуально?» и подобный мусор)
+    if not _QUESTION_WORD_RE.search(ql):
+        return False
+    if "?" not in q and _DECLARATIVE_START_RE.search(ql):
+        return False
+    # ответы-отказы и переадресации без знаний («не могу предоставить», «уточните у менеджера», «вам перезвонят»)
+    if _NO_KNOWLEDGE_ANSWER_RE.search(a):
+        return False
     # статусные ответы-обещания из жалоб («заявка в работе», «менеджер перезвонит») — не знания о продукте
     if _STATUS_ANSWER_RE.search(a) and _STATUS_Q_RE.search(q):
         return False

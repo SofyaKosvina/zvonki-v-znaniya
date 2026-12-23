@@ -118,10 +118,16 @@ def main() -> None:
     matched_pred_ok = len(used_p)
     empty_gold_files = [f for f, items in gold.items() if not items]
     fp_empty = sum(1 for p in pred_rows if p["file"] in empty_gold_files)
+    pred_in_gold = sum(1 for p in pred_rows if p["file"] in gold)
+    recall = covered / max(1, ng)
+    precision = matched_pred_ok / max(1, pred_in_gold)
+    f1_score = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
     print(f"GOLD PAIRS TOTAL: {ng}")
-    print(f"PREDICTED PAIRS: {len(pred_rows)}")
-    print(f"RECALL (approx): {covered}/{ng} = {covered / max(1, ng):.2f}")
-    print(f"PRECISION (approx): {matched_pred_ok}/{len(pred_rows)} = {matched_pred_ok / max(1, len(pred_rows)):.2f}")
+    print(f"PREDICTED PAIRS: {len(pred_rows)} (в диалогах золотой выборки: {pred_in_gold})")
+    print(f"TP: {covered}  FP: {max(0, pred_in_gold - matched_pred_ok)}  FN: {max(0, ng - covered)}")
+    print(f"RECALL (approx): {recall:.3f} ({covered}/{ng})")
+    print(f"PRECISION (approx): {precision:.3f} ({matched_pred_ok}/{pred_in_gold})")
+    print(f"F1 (approx): {f1_score:.3f}")
     print(f"FALSE POSITIVES ON ZERO-GOLD DIALOGUES: {fp_empty}")
     print(f"CONTRADICTIONS: {len(con)}  RECOMMENDATIONS: {len(rec)}")
     for sc, gi, pi in matched:

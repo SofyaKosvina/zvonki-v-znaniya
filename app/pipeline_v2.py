@@ -310,6 +310,67 @@ def _run_v2(job_id: str) -> dict:
                     else:
                         log_line(f"retry {it['ckpt']} failed: {out.get('kind')}")
 
+        # Дополнительный проход по каждому батчу: просим найти пары, пропущенные в первом чтении
+        supplement_stats = {"batches": 0, "added_pairs": 0, "failed": 0}
+        if settings.v2_supplement_pass and sorted_results:
+            batches_by_part = {b.index: b for b in batches}
+            part_ids: list[int] = []
+            for _seq, _pkg, part_i in sorted_results:
+                if part_i not in part_ids and part_i in batches_by_part:
+                    part_ids.append(part_i)
+
+            def supplement_one(part_i: int):
+                batch = batches_by_part[part_i]
+                existing = []
+                for _seq, pkg, pi in sorted_results:
+                    if pi != part_i:
+                        continue
+                    for r in (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows:
+                        if len(r) > 2:
+                            existing.append(str(r[2])[:180])
+                base_user = build_v2_corpus_message(part_i, n_initial, batch.text)
+                if existing:
+                    q_lines = "\n".join(f"{i}. {q}" for i, q in enumerate(existing[:40], start=1))
+                    user = (
+                        base_user
+                        + "\n\nУЖЕ ИЗВЛЕЧЁННЫЕ ПАРЫ (НЕ ПОВТОРЯЙ И НЕ ПЕРЕФОРМУЛИРУЙ; вопрос):\n"
+                        + q_lines
+                        + "\n\nНайди в тексте ПРОПУЩЕННЫЕ содержательные пары «вопрос клиента — ответ оператора» "
+                        "(сроки, стоимость, функции, интеграции, условия, документы, короткие подтверждения). "
+                        "Верни ТОЛЬКО новые пары в JSON {\"pairs\": [...]} по той же схеме; если пропущенных нет — {\"pairs\": []}."
+                    )
+                else:
+                    user = base_user
+                input_tokens = llm.count_tokens(system_prompt) + llm.count_tokens(user) + 32
+                max_tokens = min(settings.max_output_tokens, settings.max_model_len - input_tokens - 256)
+                if max_tokens < 1024:
+                    return None
+                pkg, _warns = extract_pairs_v2(llm, system_prompt, user, settings, max_tokens)
+                return pkg
+
+            max_sup_conc = max(1, min(settings.map_concurrency, len(part_ids)))
+            with ThreadPoolExecutor(max_workers=max_sup_conc, thread_name_prefix="map-v3-supplement") as spool:
+                sfuts = {spool.submit(supplement_one, pi): pi for pi in part_ids}
+                for sfut in sfuts:
+                    pi = sfuts[sfut]
+                    try:
+                        pkg = sfut.result()
+                    except Exception as exc:
+                        supplement_stats["failed"] += 1
+                        log_line(f"supplement batch {pi} error: {exc}")
+                        continue
+                    supplement_stats["batches"] += 1
+                    if pkg is not None:
+                        qa_rows = (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows
+                        if qa_rows:
+                            supplement_stats["added_pairs"] += len(qa_rows)
+                            packages.append(pkg)
+                            metrics.BATCHES_TOTAL.labels(stage="map_supplement", status="ok").inc()
+            log_line(
+                f"v3 supplement: батчей {supplement_stats['batches']}, добавлено пар {supplement_stats['added_pairs']}, "
+                f"ошибок {supplement_stats['failed']}"
+            )
+
         if not packages:
             raise PipelineError("ни один батч не удалось обработать")
 
@@ -465,6 +526,7 @@ def _run_v2(job_id: str) -> dict:
             "v2": {
                 "raw_pairs": raw_pairs,
                 "retry": retry_stats,
+                "supplement": supplement_stats,
                 "filter": filter_stats,
                 "dedupe": dedupe_stats,
                 "citations": cite_stats,
