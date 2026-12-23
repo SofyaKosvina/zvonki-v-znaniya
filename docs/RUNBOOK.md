@@ -11,6 +11,8 @@
 
 ## 1. Аренда сервера в immers.cloud
 
+> Целевое железо пилота — **RTX 4090 24 ГБ** (`--rtx4090`, ~101,14 ₽/ч, раздел ниже); A100 80 ГБ — запас для контекста 128k и крупных моделей.
+
 1. Войдите в панель immers.cloud → «Виртуальные машины» → «Создать виртуальную машину».
 2. Конфигурация: **`teslaa100-1.16.64.240`** (16 vCPU, 64 ГБ RAM, 240 ГБ диск, 1×A100 80 ГБ) — ~212,54 ₽/час.
 3. Образ ОС: **Ubuntu 24.04** (подойдёт и 22.04; главное — свежий NVIDIA-драйвер в образе, если его нет — `bootstrap.sh` подскажет).
@@ -45,7 +47,7 @@ cd zvonki-v-znaniya
 bash scripts/bootstrap.sh
 ```
 
-> Ветка `v3`: шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `PIPELINE_MODE=v3`, `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`; для старого пайплайна задайте `PIPELINE_MODE=legacy`.
+> Ветка `v3`: шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `PIPELINE_MODE=v3`, `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`, `V2_SUPPLEMENT_PASS=true`, `V2_SUPPLEMENT_MAX_PAIRS=2`; для старого пайплайна задайте `PIPELINE_MODE=legacy`.
 
 Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 128k (`MAX_MODEL_LEN=131072`), батчи 6k, `MAX_OUTPUT_TOKENS=32000`, `DECISION_MAX_TOKENS=16000`, `MAP_CONCURRENCY=8`, `REDUCE_CONCURRENCY=4`, `RECOMMENDATIONS_MAX=25`, `MAP_REC_MAX=2`, `MAX_SPLIT_DEPTH=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
 
@@ -104,6 +106,16 @@ ssh -i C:\путь\к\ключу.pem -L 8080:localhost:8080 -L 3000:localhost:30
 5. Ошибка на экране одна: «Сервис временно недоступен. Попробуйте повторить позже.» + «Повторить».
 
 Для показа дашбордов держите окно туннеля открытым и заходите в Grafana: папка «Звонки в знания» → дашборды «LLM и GPU» и «пайплайн и бизнес».
+
+### Оценка качества на размеченной выборке
+
+Офлайн-оценка запускается скриптом `scripts/eval_gold.py` (приближённое сопоставление: эмбеддинги + стемминг):
+
+```bash
+python scripts/eval_gold.py --gold /path/to/gold.json --result /path/to/result_dir [--threshold 0.18]
+```
+
+Скрипт печатает TP / FP / FN, Recall, Precision, F1 и ложные пары на диалогах без эталонных знаний. Эталонные файлы и исходные расшифровки в репозиторий не добавляются.
 
 ## 6. Остановка, экономия, удаление
 
