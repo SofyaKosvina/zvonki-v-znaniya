@@ -1,4 +1,4 @@
-"""V2 глобальный поиск противоречий: кандидаты по эмбеддингам вопросов + строгий LLM-судья."""
+"""Глобальный поиск противоречий: кандидаты по эмбеддингам вопросов + строгий LLM-судья."""
 from __future__ import annotations
 
 import json
@@ -197,7 +197,7 @@ def _judge_batch(
     last_err: Exception | None = None
     for attempt in range(settings.repair_attempts + 1):
         try:
-            res = llm.chat(messages, max_tokens=max_tokens, stage="reduce", json_mode=True)
+            res = llm.chat(messages, max_tokens=max_tokens, stage="global", json_mode=True)
             return _parse_judge(res.text, expected)
         except OutputTruncatedError as e:
             bigger = min(hard_limit, max(max_tokens * 2, max_tokens + 2000))
@@ -244,7 +244,7 @@ def find_contradictions_v2(
     batches = [candidates[i : i + batch_size] for i in range(0, len(candidates), batch_size)]
     decisions: dict[str, dict] = {}
     failed_batches = 0
-    concurrency = max(1, int(settings.reduce_concurrency))
+    concurrency = max(1, int(settings.llm_concurrency))
     results: list[dict[str, dict] | None] = [None] * len(batches)
     if len(batches) > 1 and concurrency > 1:
         with ThreadPoolExecutor(max_workers=min(concurrency, len(batches)), thread_name_prefix="contr-judge") as pool:

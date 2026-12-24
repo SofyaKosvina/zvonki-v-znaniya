@@ -57,17 +57,10 @@ class Settings:
     max_model_len: int = field(default_factory=lambda: _int("MAX_MODEL_LEN", 65536))
     max_output_tokens: int = field(default_factory=lambda: _int("MAX_OUTPUT_TOKENS", 16384))
     batch_doc_tokens: int = field(default_factory=lambda: _int("BATCH_DOC_TOKENS", 20000))
-    merge_input_tokens: int = field(default_factory=lambda: _int("MERGE_INPUT_TOKENS", 14000))
     map_concurrency: int = field(default_factory=lambda: max(1, _int("MAP_CONCURRENCY", 3)))
-    reduce_concurrency: int = field(default_factory=lambda: max(1, _int("REDUCE_CONCURRENCY", 2)))
-    reduce_mode: str = field(default_factory=lambda: (os.getenv("REDUCE_MODE", "full") or "full").strip().lower())
-    pipeline_mode: str = field(default_factory=lambda: (os.getenv("PIPELINE_MODE", "v3") or "v3").strip().lower())
+    llm_concurrency: int = field(default_factory=lambda: max(1, _int("LLM_CONCURRENCY", 2)))
     decision_max_tokens: int = field(default_factory=lambda: _int("DECISION_MAX_TOKENS", 8000))
     recommendations_max: int = field(default_factory=lambda: max(1, _int("RECOMMENDATIONS_MAX", 25)))
-    recommendations_group_size: int = field(
-        default_factory=lambda: max(5, _int("RECOMMENDATIONS_GROUP_SIZE", 80))
-    )
-    map_rec_max: int = field(default_factory=lambda: max(1, _int("MAP_REC_MAX", 2)))
     llm_timeout_s: float = field(default_factory=lambda: _float("LLM_TIMEOUT_S", 900.0))
     llm_max_retries: int = field(default_factory=lambda: _int("LLM_MAX_RETRIES", 3))
     repair_attempts: int = field(default_factory=lambda: _int("REPAIR_ATTEMPTS", 2))
@@ -76,7 +69,7 @@ class Settings:
     seed: int | None = field(default_factory=lambda: _opt_int("LLM_SEED", 42))
     json_mode: bool = field(default_factory=lambda: _bool("LLM_JSON_MODE", True))
 
-    # V2: пороги глобального слоя
+    # Пороги глобального слоя
     v2_question_sim_threshold: float = field(default_factory=lambda: _float("V2_QUESTION_SIM_THRESHOLD", 0.86))
     v2_answer_sim_threshold: float = field(default_factory=lambda: _float("V2_ANSWER_SIM_THRESHOLD", 0.78))
     v2_contradiction_question_threshold: float = field(

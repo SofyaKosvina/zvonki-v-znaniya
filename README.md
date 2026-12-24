@@ -15,7 +15,7 @@
 
 ## Как устроен конвейер
 
-Конвейер разделён на два уровня (`PIPELINE_MODE=v3`):
+Конвейер разделён на два уровня:
 
 1. **Map — только извлечение пар в JSON** (`prompts/extract_prompt.txt`): модель возвращает массив `pairs` (тема, вопрос, ответ, источник, дословные цитаты, уверенность, флаги) без CSV, рекомендаций, противоречий и резюме. Ответ проверяется по JSON-схеме, при ошибке — ремонтный вызов.
 2. **Глобальный слой после чтения всего корпуса**:
@@ -112,11 +112,10 @@ app/
   batcher.py                  — разбиение корпуса на батчи и фрагменты
   prompts.py                  — загрузка промптов и служебные сообщения
   llm.py                      — клиент vLLM (повторы, таймауты, подсчёт токенов)
-  chatflow.py                 — вызов LLM → разбор → ремонтные попытки
-  parser.py                   — разбор текстового пакета (4 CSV с маркерами) в таблицы
+  parser.py                   — структуры таблиц и пакета (4 CSV)
   validator.py                — валидация и автоисправление таблиц
   exporter.py                 — дедупликация, нумерация, резюме, CSV и ZIP
-  pipeline.py                 — оркестрация задания, чекпоинты, экспорт
+  pipeline_base.py            — общие helpers: каталог задания, прогресс, деление батчей, ошибки
   pipeline_v2.py              — конвейер: map JSON-пар, retry, supplement, глобальный слой
   v2_extract.py               — извлечение пар в JSON и проверка схемы
   v2_global.py                — фильтр не-пар, дедупликация, проверка/выравнивание цитат
@@ -142,7 +141,7 @@ monitoring/
   grafana/provisioning/       — автоподключение Prometheus и дашбордов
   grafana/dashboards/         — дашборды «LLM и GPU», «Пайплайн и бизнес»
 tests/
-  test_units.py, test_pipeline.py, test_api.py, helpers.py — тесты (pytest, без GPU)
+  test_units.py, test_v2.py, test_api.py, helpers.py — тесты (pytest, без GPU)
 docs/
   index.html, logo-zvonki.png, fonts/, screenshots/ — согласованный макет (GitHub Pages)
   diagrams/                   — архитектурная и sequence-диаграммы (PNG + SVG/HTML)

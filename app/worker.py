@@ -7,7 +7,8 @@ import threading
 
 from . import db, metrics
 from .config import settings
-from .pipeline import job_dir, run_job
+from .pipeline_base import job_dir
+from .pipeline_v2 import run_job_v2
 
 _q: "queue.Queue[str]" = queue.Queue()
 _thread: threading.Thread | None = None
@@ -48,7 +49,7 @@ def _loop() -> None:
         metrics.JOBS_IN_QUEUE.set(_q.qsize())
         metrics.JOBS_RUNNING.set(1)
         try:
-            run_job(job_id)
+            run_job_v2(job_id)
         finally:
             metrics.JOBS_RUNNING.set(0)
             _cleanup_old()

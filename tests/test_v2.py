@@ -1,4 +1,4 @@
-"""Тесты V2: JSON-извлечение, проверка цитат, дедупликация, судья противоречий, рекомендации, пайплайн."""
+"""Тесты конвейера: JSON-извлечение, проверка цитат, дедупликация, судья противоречий, рекомендации, пайплайн."""
 from __future__ import annotations
 
 import json
@@ -123,7 +123,7 @@ def test_v2_contradictions_judge_and_numbers():
             return ChatResult(text=json.dumps({"decisions": decs}, ensure_ascii=False),
                               prompt_tokens=10, completion_tokens=20)
 
-    s = Settings(reduce_concurrency=1, max_output_tokens=6000, max_model_len=16384)
+    s = Settings(llm_concurrency=1, max_output_tokens=6000, max_model_len=16384)
     out, info, stats = find_contradictions_v2(JudgeLLM(True), s, pkg, "prompt")
     assert stats["confirmed"] == 1
     con = out.tables["contradictions"].rows
@@ -161,14 +161,13 @@ def test_v2_recommendations_generation():
 
 def test_v2_pipeline_end_to_end(tmp_path, monkeypatch):
     from app import db, pipeline_v2
-    from app.pipeline import job_dir
+    from app.pipeline_v2 import job_dir
     from app.uploads import ingest_uploads
 
     settings = pipeline_v2.settings
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "pipeline_mode", "v2")
     monkeypatch.setattr(settings, "batch_doc_tokens", 20000)
-    monkeypatch.setattr(settings, "reduce_concurrency", 1)
+    monkeypatch.setattr(settings, "llm_concurrency", 1)
     monkeypatch.setattr(pipeline_v2, "LLMClient", lambda s: FakeV2LLM())
     db.init_db()
 
@@ -184,7 +183,7 @@ def test_v2_pipeline_end_to_end(tmp_path, monkeypatch):
     db.create_job(job_id, meta)
 
     stats = pipeline_v2._run_v2(job_id)
-    assert stats["pipeline"] == "v2"
+    assert stats["pipeline"] == "v3"
     assert stats["pairs"] == 2
     assert stats["coverage_pct"] == 100.0
     assert stats["partial"] is False
@@ -259,7 +258,7 @@ def test_v3_alignment_recovers_paraphrased_quote_and_rejects_fabricated():
 def test_v3_map_retry_recovers_doc_missed_in_mixed_batch(tmp_path, monkeypatch):
     from app import db, pipeline_v2
     from app.llm import ChatResult
-    from app.pipeline import job_dir
+    from app.pipeline_v2 import job_dir
     from app.uploads import ingest_uploads
     from .helpers import FakeV2LLM
 
@@ -284,9 +283,8 @@ def test_v3_map_retry_recovers_doc_missed_in_mixed_batch(tmp_path, monkeypatch):
 
     settings = pipeline_v2.settings
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(settings, "pipeline_mode", "v3")
     monkeypatch.setattr(settings, "batch_doc_tokens", 20000)
-    monkeypatch.setattr(settings, "reduce_concurrency", 1)
+    monkeypatch.setattr(settings, "llm_concurrency", 1)
     monkeypatch.setattr(pipeline_v2, "LLMClient", lambda s: MixedBatchFake())
     db.init_db()
     job_id = "v3retry"

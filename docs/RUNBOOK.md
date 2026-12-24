@@ -47,7 +47,7 @@ cd zvonki-v-znaniya
 bash scripts/bootstrap.sh
 ```
 
-> Шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `PIPELINE_MODE=v3`, `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`, `V2_SUPPLEMENT_PASS=true`, `V2_SUPPLEMENT_MAX_PAIRS=2`.
+> Шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`, `V2_SUPPLEMENT_PASS=true`, `V2_SUPPLEMENT_MAX_PAIRS=2`.
 
 Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 128k (`MAX_MODEL_LEN=131072`), батчи 6k, `MAX_OUTPUT_TOKENS=32000`, `DECISION_MAX_TOKENS=16000`, `MAP_CONCURRENCY=8`, `RECOMMENDATIONS_MAX=25`, `MAX_SPLIT_DEPTH=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
 

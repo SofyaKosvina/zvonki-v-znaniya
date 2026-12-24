@@ -141,6 +141,7 @@ Map-этап (`app/pipeline_v2.py`, `app/v2_extract.py`) просит модел
 - `app/config.py` — все настройки из переменных окружения.
 - `app/main.py` — HTTP-ручки и запуск приложения.
 - `app/worker.py` — очередь и фоновый поток.
+- `app/pipeline_base.py` — общие helpers: каталог задания, прогресс, деление батчей, ошибки.
 - `app/pipeline_v2.py` — сценарий обработки задания: батчи, map, retry, supplement, глобальный слой, экспорт.
 - `app/uploads.py` — приём и проверка файлов.
 - `app/batcher.py` — нарезка на батчи и фрагменты.

@@ -1,4 +1,4 @@
-"""V2 оркестрация: map извлекает только JSON-пары; темы, противоречия и рекомендации — в глобальном слое."""
+"""Оркестрация обработки задания: map JSON-пар, retry, supplement, глобальный слой, экспорт."""
 from __future__ import annotations
 
 import json
@@ -16,9 +16,9 @@ from .embeddings import norm_text
 from .exporter import FinalizeStats, build_summary, dedupe_and_renumber, make_zip, write_results
 from .llm import ContextOverflowError, LLMClient, LLMTransportError, OutputTruncatedError
 from .parser import FILES, Package, Table
-from .pipeline import PipelineError, _split_queue_item, _update_progress, job_dir
+from .pipeline_base import PipelineError, _split_queue_item, _update_progress, job_dir
 from .prompts import (
-    build_v2_corpus_message,
+    build_extract_message,
     load_contradictions_prompt,
     load_extract_prompt,
     load_final_recommendations_prompt,
@@ -33,8 +33,8 @@ from .validator import sanitize_package
 
 
 def _process_map_item_v2(llm: LLMClient, item: dict, system_prompt: str, n_initial: int, settings) -> dict:
-    """Обрабатывает один батч map V2 в потоке: вызов модели в JSON-режиме и разбор пар."""
-    user_msg = build_v2_corpus_message(item["part_i"], n_initial, item["text"])
+    """Обрабатывает один батч map в потоке: вызов модели в JSON-режиме и разбор пар."""
+    user_msg = build_extract_message(item["part_i"], n_initial, item["text"])
     input_tokens = llm.count_tokens(system_prompt) + llm.count_tokens(user_msg) + 32
     max_tokens = min(settings.max_output_tokens, settings.max_model_len - input_tokens - 256)
     try:
@@ -91,7 +91,7 @@ def _concat_qa(packages: list[Package]) -> Package:
 
 
 def _run_v2(job_id: str) -> dict:
-    """Основной сценарий V2: map JSON-пар → дедуп/цитаты → темы → противоречия-судья → рекомендации → экспорт."""
+    """Основной сценарий: map JSON-пар → дедуп/цитаты → темы → противоречия-судья → рекомендации → экспорт."""
     t_start = time.time()
     jdir = job_dir(job_id)
     job = db.get_job(job_id)
@@ -329,7 +329,7 @@ def _run_v2(job_id: str) -> dict:
                     for r in (pkg.tables.get("qa") or Table(list(FILES["qa"][1]), [])).rows:
                         if len(r) > 2:
                             existing.append(str(r[2])[:180])
-                base_user = build_v2_corpus_message(part_i, n_initial, batch.text)
+                base_user = build_extract_message(part_i, n_initial, batch.text)
                 if existing:
                     q_lines = "\n".join(f"{i}. {q}" for i, q in enumerate(existing[:40], start=1))
                     user = (
@@ -492,8 +492,6 @@ def _run_v2(job_id: str) -> dict:
             batches_failed=failed_batches,
             docs_without_pairs=docs_without,
             validation_warnings=warnings_all,
-            merge_fallback=False,
-            reduce_fallbacks=0,
             model_limitations="",
             failed_batch_notes=failed_notes,
         )
@@ -518,7 +516,7 @@ def _run_v2(job_id: str) -> dict:
         for r in contrad:
             by_type[r[8]] = by_type.get(r[8], 0) + 1
         job_stats = {
-            "pipeline": settings.pipeline_mode,
+            "pipeline": "v3",
             "files_uploaded": stats.files_uploaded,
             "docs": stats.docs_total,
             "duplicates": stats.duplicates,
@@ -531,8 +529,6 @@ def _run_v2(job_id: str) -> dict:
             "batches_failed": failed_batches,
             "coverage_pct": round(coverage, 1),
             "partial": partial,
-            "merge_fallback": False,
-            "reduce_fallbacks": 0,
             "duration_s": round(duration, 1),
             "warnings": warnings_all[:50],
             "v2": {
@@ -574,7 +570,7 @@ def _run_v2(job_id: str) -> dict:
 
 
 def run_job_v2(job_id: str) -> None:
-    """Точка входа воркера V2: выполняет задание и фиксирует ошибки в БД."""
+    """Точка входа воркера: выполняет задание и фиксирует ошибки в БД."""
     t_start = time.time()
     try:
         _run_v2(job_id)

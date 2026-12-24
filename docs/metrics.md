@@ -59,7 +59,7 @@
 - `kb_jobs_started_total`
 - `kb_jobs_finished_total{status="done|partial|failed|cancelled"}`
 - `kb_jobs_in_queue` (gauge), `kb_jobs_running` (gauge)
-- `kb_job_duration_seconds{stage="total|map|reduce|export"}` — гистограмма
+- `kb_job_duration_seconds{stage="total|map|global|export"}` — гистограмма
 - `kb_job_coverage_ratio` — гистограмма наблюдений по завершённым заданиям; `kb_last_job_coverage_ratio` — gauge последнего задания
 
 **Загрузка файлов**
@@ -76,9 +76,9 @@
 - `kb_quotes_checked_total`, `kb_quotes_not_found_total` — проверка дословности цитат
 
 **Батчи и вызовы LLM**
-- `kb_batches_total{stage="map|reduce_themes|reduce_merge|validate",status="ok|split|failed"}`
+- `kb_batches_total{stage="map|map_supplement",status="ok|split|failed|retry"}`
 - `kb_batch_retries_total`
-- `kb_llm_requests_total{stage="map|reduce|themes|repair",status="ok|error|timeout|invalid|truncated"}`
+- `kb_llm_requests_total{stage="map|global",status="ok|error|timeout|invalid|truncated"}`
 - `kb_llm_request_duration_seconds{stage}` — гистограмма
 - `kb_llm_tokens_total{stage,kind="prompt|completion"}` — из usage ответа vLLM
 - `kb_parse_errors_total{kind="missing_marker|bad_header|bad_columns|empty|newline_in_cell|broken_csv"}`

@@ -81,7 +81,7 @@ def _request_json(
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     last_err: Exception | None = None
     for attempt in range(settings.repair_attempts + 1):
-        res = llm.chat(messages, max_tokens=max_tokens, stage="reduce")
+        res = llm.chat(messages, max_tokens=max_tokens, stage="global")
         try:
             return validate(res.text)
         except (ValueError, ThemeConsolidationError) as e:
@@ -221,7 +221,7 @@ def consolidate_themes(
     chunks = [raw_themes[i : i + chunk_size] for i in range(0, len(raw_themes), chunk_size)]
     mapping: dict[str, str] = {}
     fallback_chunks = 0
-    concurrency = max(1, int(settings.reduce_concurrency))
+    concurrency = max(1, int(settings.llm_concurrency))
     if len(chunks) > 1 and concurrency > 1:
         results: list[tuple[dict[str, str], bool] | None] = [None] * len(chunks)
         with ThreadPoolExecutor(

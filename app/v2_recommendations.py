@@ -1,4 +1,4 @@
-"""V2 финальная генерация рекомендаций: один компактный вызов по уже сведённым темам и противоречиям."""
+"""Финальная генерация рекомендаций: один компактный вызов по уже сведённым темам и противоречиям."""
 from __future__ import annotations
 
 import re
@@ -83,7 +83,7 @@ def generate_recommendations_v2(
     parsed: list[dict] = []
     for attempt in range(settings.repair_attempts + 1):
         try:
-            res = llm.chat(messages, max_tokens=max_tokens, stage="reduce", json_mode=True)
+            res = llm.chat(messages, max_tokens=max_tokens, stage="global", json_mode=True)
         except OutputTruncatedError as e:
             last_err = e
             bigger = min(hard_limit, max(max_tokens * 2, max_tokens + 2000))

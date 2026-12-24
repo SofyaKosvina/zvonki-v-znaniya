@@ -16,7 +16,7 @@ from . import db, metrics, worker
 from .config import settings
 from .exporter import read_preview
 from .parser import FILES
-from .pipeline import job_dir
+from .pipeline_base import job_dir
 from .uploads import UploadError, ingest_uploads
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
