@@ -78,7 +78,7 @@ Map-этап (`app/pipeline_v2.py`, `app/v2_extract.py`) просит модел
 Батчи обрабатываются пулом потоков (`MAP_CONCURRENCY`: 4 на RTX 4090, 8 на A100; при делении половины батча возвращаются в очередь, результаты собираются в исходном порядке). Для каждого батча:
 
 1. Собирается сообщение пользователя: «ВХОДНЫЕ ДАННЫЕ: часть i из n» + текст батча.
-2. `LLMClient.chat` отправляет системный промпт `prompts/v2_extract_prompt.txt` + это сообщение в `/v1/chat/completions`:
+2. `LLMClient.chat` отправляет системный промпт `prompts/extract_prompt.txt` + это сообщение в `/v1/chat/completions`:
    - при сетевых ошибках/таймауте/5xx/429 — до 3 повторов с паузами 5/15/30 с;
    - если vLLM ответил 400 про контекст — выбрасывается `ContextOverflowError`;
    - если `finish_reason == "length"` — `OutputTruncatedError`.
@@ -156,9 +156,9 @@ Map-этап (`app/pipeline_v2.py`, `app/v2_extract.py`) просит модел
 - `app/metrics.py` — метрики Prometheus.
 - `app/db.py` — SQLite-хранилище заданий.
 - `app/static/index.html` — веб-интерфейс (без фреймворков).
-- `prompts/v2_extract_prompt.txt` — извлечение пар в JSON.
-- `prompts/v2_contradictions_prompt.txt` — судья противоречий.
-- `prompts/v2_recommendations_prompt.txt` — рекомендации по темам и противоречиям.
+- `prompts/extract_prompt.txt` — извлечение пар в JSON.
+- `prompts/contradictions_prompt.txt` — судья противоречий.
+- `prompts/recommendations_prompt.txt` — рекомендации по темам и противоречиям.
 - `scripts/eval_gold.py` — офлайн-оценка качества.
 
 ## 6. Как устроен веб-интерфейс

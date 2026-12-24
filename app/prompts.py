@@ -43,23 +43,23 @@ def load_recommendations_group_prompt(settings: Settings) -> str:
     return load_prompt(settings, "consolidate_recommendations_group_prompt.txt")
 
 
-def load_v2_extract_prompt(settings: Settings) -> str:
-    """Загружает промпт V2 map-этапа: извлечение пар в JSON."""
-    return load_prompt(settings, "v2_extract_prompt.txt")
+def load_extract_prompt(settings: Settings) -> str:
+    """Загружает промпт map-этапа: извлечение пар в JSON."""
+    return load_prompt(settings, "extract_prompt.txt")
 
 
-def load_v2_contradictions_prompt(settings: Settings) -> str:
-    """Загружает промпт V2 LLM-судьи по кандидатам в противоречия."""
-    return load_prompt(settings, "v2_contradictions_prompt.txt")
+def load_contradictions_prompt(settings: Settings) -> str:
+    """Загружает промпт LLM-судьи по кандидатам в противоречия."""
+    return load_prompt(settings, "contradictions_prompt.txt")
 
 
-def load_v2_recommendations_prompt(settings: Settings) -> str:
-    """Загружает промпт V2 финальной генерации рекомендаций."""
-    return load_prompt(settings, "v2_recommendations_prompt.txt")
+def load_final_recommendations_prompt(settings: Settings) -> str:
+    """Загружает промпт финальной генерации рекомендаций."""
+    return load_prompt(settings, "recommendations_prompt.txt")
 
 
 def build_v2_corpus_message(part_i: int, part_n: int, batch_text: str) -> str:
-    """Пользовательское сообщение V2 map-этапа с просьбой вернуть JSON-пары."""
+    """Пользовательское сообщение map-этапа с просьбой вернуть JSON-пары."""
     return (
         f"ВХОДНЫЕ ДАННЫЕ: часть {part_i} из {part_n}.\n\n"
         f"{batch_text}\n\n"

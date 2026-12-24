@@ -19,9 +19,9 @@ from .parser import FILES, Package, Table
 from .pipeline import PipelineError, _split_queue_item, _update_progress, job_dir
 from .prompts import (
     build_v2_corpus_message,
-    load_v2_contradictions_prompt,
-    load_v2_extract_prompt,
-    load_v2_recommendations_prompt,
+    load_contradictions_prompt,
+    load_extract_prompt,
+    load_final_recommendations_prompt,
 )
 from .themes import consolidate_themes
 from .uploads import Document
@@ -115,7 +115,7 @@ def _run_v2(job_id: str) -> dict:
             lf.write(f"[{time.strftime('%H:%M:%S')}] {text}\n")
 
     try:
-        system_prompt = load_v2_extract_prompt(settings)
+        system_prompt = load_extract_prompt(settings)
         doc_tokens = [llm.count_tokens(d.text) for d in docs]
         total_tokens = sum(doc_tokens)
         batches = build_batches(docs, llm.count_tokens, settings.batch_doc_tokens)
@@ -435,7 +435,7 @@ def _run_v2(job_id: str) -> dict:
 
         # 4) глобальный поиск противоречий: кандидаты эмбеддингами + строгий LLM-судья
         try:
-            con_prompt = load_v2_contradictions_prompt(settings)
+            con_prompt = load_contradictions_prompt(settings)
             merged, con_info, con_stats = find_contradictions_v2(llm, settings, merged, con_prompt)
             if con_info:
                 log_line(con_info)
@@ -454,7 +454,7 @@ def _run_v2(job_id: str) -> dict:
 
         # 5) финальная генерация рекомендаций (один компактный вызов)
         try:
-            rec_prompt = load_v2_recommendations_prompt(settings)
+            rec_prompt = load_final_recommendations_prompt(settings)
             merged, rec_info, rec_stats = generate_recommendations_v2(llm, settings, merged, rec_prompt)
             if rec_info:
                 log_line(rec_info)
