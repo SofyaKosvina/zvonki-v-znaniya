@@ -1,6 +1,6 @@
 # RUNBOOK: как развернуть, показать и остановить «Звонки в знания» на GPU в immers.cloud
 
-Пошаговая инструкция для аренды A100, запуска сервиса и демонстрации. Все команды выполняются на сервере, если не указано иное.
+Пошаговая инструкция для аренды GPU, запуска сервиса и демонстрации. Все команды выполняются на сервере, если не указано иное.
 
 ## 0. Что понадобится
 
@@ -47,9 +47,9 @@ cd zvonki-v-znaniya
 bash scripts/bootstrap.sh
 ```
 
-> Ветка `v3`: шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `PIPELINE_MODE=v3`, `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`, `V2_SUPPLEMENT_PASS=true`, `V2_SUPPLEMENT_MAX_PAIRS=2`; для старого пайплайна задайте `PIPELINE_MODE=legacy`.
+> Шаблоны `.env.a100.example` / `.env.rtx4090.example` уже содержат `PIPELINE_MODE=v3`, `LLM_TEMPERATURE=0.0`, `LLM_SEED=42`, `LLM_JSON_MODE=true`, `V2_SUPPLEMENT_PASS=true`, `V2_SUPPLEMENT_MAX_PAIRS=2`.
 
-Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 128k (`MAX_MODEL_LEN=131072`), батчи 6k, `MAX_OUTPUT_TOKENS=32000`, `DECISION_MAX_TOKENS=16000`, `MAP_CONCURRENCY=8`, `REDUCE_CONCURRENCY=4`, `RECOMMENDATIONS_MAX=25`, `MAP_REC_MAX=2`, `MAX_SPLIT_DEPTH=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
+Этот запуск — для **A100 80 ГБ** (шаблон `.env.a100.example`; флаг `--a100` можно указать явно): AWQ 4-bit модель, контекст 128k (`MAX_MODEL_LEN=131072`), батчи 6k, `MAX_OUTPUT_TOKENS=32000`, `DECISION_MAX_TOKENS=16000`, `MAP_CONCURRENCY=8`, `RECOMMENDATIONS_MAX=25`, `MAX_SPLIT_DEPTH=4`, bf16 KV-кэш (`KV_CACHE_DTYPE=auto`). Для RTX 4090 см. раздел ниже.
 
 Скрипт сам:
 - проверит/установит Docker и NVIDIA Container Toolkit,
@@ -72,9 +72,9 @@ docker compose ps
 curl -s http://127.0.0.1:8080/healthz      # {"status":"ok"}
 ```
 
-### Если A100/H100 заняты: вариант на RTX 4090 24 ГБ
+### Целевое железо: RTX 4090 24 ГБ
 
-Если в immers.cloud нет свободных A100/H100, можно взять RTX 4090 24 ГБ (например, `rtx4090-1.16.96.160`: 16 vCPU, 96 ГБ RAM, 160 ГБ диск, 1×RTX 4090 — ~101 ₽/час). Модель тогда используется в 4-битной AWQ-версии (`cyankiwi/Qwen3-30B-A3B-Instruct-2507-AWQ-4bit`, ~18 ГБ) с контекстом 32k, лимитом ответа 16 тыс. токенов, батчами по 6 тыс. токенов, `GPU_MEM_UTIL=0.95`, FP8 KV-кэшем (`KV_CACHE_DTYPE=fp8`), `RECOMMENDATIONS_MAX=25`, `MAP_REC_MAX=2`, `MAX_SPLIT_DEPTH=4` и параллельной обработкой батчей (`MAP_CONCURRENCY=4`) — это уже настроено в `.env.rtx4090.example`.
+RTX 4090 24 ГБ (например, `rtx4090-1.16.96.160`: 16 vCPU, 96 ГБ RAM, 160 ГБ диск, 1×RTX 4090 — ~101 ₽/час). Модель используется в 4-битной AWQ-версии (`cyankiwi/Qwen3-30B-A3B-Instruct-2507-AWQ-4bit`, ~18 ГБ) с контекстом 32k, лимитом ответа 16 тыс. токенов, батчами по 6 тыс. токенов, `GPU_MEM_UTIL=0.95`, FP8 KV-кэшем (`KV_CACHE_DTYPE=fp8`), `RECOMMENDATIONS_MAX=25`, `MAX_SPLIT_DEPTH=4` и параллельной обработкой батчей (`MAP_CONCURRENCY=4`) — это уже настроено в `.env.rtx4090.example`.
 
 Запуск на сервере:
 
@@ -83,7 +83,7 @@ cd ~/zvonki-v-znaniya
 bash scripts/bootstrap.sh --rtx4090
 ```
 
-(скрипт возьмёт `.env.rtx4090.example` как шаблон `.env`; при необходимости можно добавить `--monitoring`). Дальше всё так же: ждём загрузку vLLM, туннель, браузер. Обработка будет медленнее, чем на A100 (больше батчей из-за меньшего контекста), но для пилота из нескольких звонков этого достаточно.
+(скрипт возьмёт `.env.rtx4090.example` как шаблон `.env`; при необходимости можно добавить `--monitoring`). Дальше всё так же: ждём загрузку vLLM, туннель, браузер.
 
 ## 4. Открытие интерфейса на ноутбуке (SSH-туннель)
 
